@@ -1,3 +1,5 @@
+"""The configuration of a strategy (its instruments, indicators and data)."""
+
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta

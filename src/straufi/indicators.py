@@ -18,6 +18,8 @@ from .lib.errors import ValidationError
 
 @dataclass(frozen=True)
 class Indicator:
+    """Base class of every indicator. Use one of its subclasses, like `RSI(period=14)`."""
+
     name: ClassVar[str]
     """The indicator's name in Straufi."""
 

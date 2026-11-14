@@ -1,3 +1,5 @@
+"""The `Strategy` base class that every strategy extends."""
+
 import dataclasses
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
@@ -41,9 +43,11 @@ class Strategy:
 
     @staticmethod
     def config() -> Config:
+        """Returns the instruments, indicators and data your strategy needs. Must be a `@staticmethod`."""
         raise NotImplementedError("Your strategy must define a @staticmethod config() method")
 
     def run(self) -> None:
+        """Called each time your strategy is triggered, at the `frequency` of its `Config`."""
         raise NotImplementedError("Your strategy must define a run() method")
 
     def get_df(self, instrument_or_alias: str | Instrument | None = None) -> "pd.DataFrame":

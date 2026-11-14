@@ -1,3 +1,6 @@
+"""Errors raised by straufi."""
+
+
 class StraufiError(Exception):
     """Base class for every error raised by straufi."""
 

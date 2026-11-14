@@ -1,3 +1,5 @@
+"""Helpers to write trading conditions."""
+
 import math
 import numbers
 from typing import TYPE_CHECKING, cast

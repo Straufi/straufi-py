@@ -1,3 +1,5 @@
+"""Orders your strategy places and reads back."""
+
 from dataclasses import dataclass, fields
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, SupportsFloat

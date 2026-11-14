@@ -1,9 +1,11 @@
+"""Enums of orders and indicators."""
+
 from enum import StrEnum
 
 from .lib.errors import ValidationError
 
 
-class LooseEnum(StrEnum):
+class _LooseEnum(StrEnum):
     """An enum that also accepts its members' names as text, in any case: "buy", "Stop-Loss"..."""
 
     @classmethod
@@ -22,7 +24,9 @@ class LooseEnum(StrEnum):
             raise ValidationError(f"{field} must be one of {choices}, got {value!r}") from None
 
 
-class OrderType(LooseEnum):
+class OrderType(_LooseEnum):
+    """How an order is executed: at the market price, at a limit price, when a stop price is reached..."""
+
     MARKET = "MARKET"
     LIMIT = "LIMIT"
     ICEBERG = "ICEBERG"
@@ -33,19 +37,25 @@ class OrderType(LooseEnum):
     LIMIT_MAKER = "LIMIT_MAKER"
 
 
-class OrderSide(LooseEnum):
+class OrderSide(_LooseEnum):
+    """Whether an order buys or sells the base asset."""
+
     BUY = "BUY"
     SELL = "SELL"
 
 
-class OrderTimeInForce(LooseEnum):
+class OrderTimeInForce(_LooseEnum):
+    """How long an order stays active before it's filled."""
+
     GTC = "GTC"
     """Good 'til canceled: the order stays in the order book until it's filled or canceled."""
     IOC = "IOC"
     """Immediate or cancel: whatever can't be filled right away is canceled."""
 
 
-class OrderStatus(LooseEnum):
+class OrderStatus(_LooseEnum):
+    """Where an order is in its lifecycle on the broker."""
+
     SUBMITTED = "SUBMITTED"
     NEW = "NEW"
     PARTIALLY_FILLED = "PARTIALLY_FILLED"
@@ -55,7 +65,7 @@ class OrderStatus(LooseEnum):
     EXPIRED = "EXPIRED"
 
 
-class PriceType(LooseEnum):
+class PriceType(_LooseEnum):
     """Which price of each candle an indicator is computed on."""
 
     OPEN = "open"
