@@ -18,6 +18,7 @@ from straufi.cli.api import client as api_client
 from straufi.cli.api.client import StrategyMode, StraufiClient
 from straufi.cli.auth import auth
 from straufi.cli.commands import _common
+from straufi.cli.commands import backtest as backtest_command
 from straufi.cli.commands import build as build_command
 from straufi.cli.local import environment
 
@@ -60,6 +61,50 @@ def execution(**overrides: Any) -> dict[str, Any]:
     return {**defaults, **overrides}
 
 
+def backtest(**overrides: Any) -> dict[str, Any]:
+    defaults = {
+        "id": "backtest-1",
+        "userId": "user-1",
+        "buildId": "build-1",
+        "strategyId": "strategy-1",
+        "startDate": "2025-01-01T00:00:00.000Z",
+        "endDate": "2025-07-01T00:00:00.000Z",
+        "recurrence": "RRULE:FREQ=HOURLY",
+        "createdAt": NOW,
+        "simulationsCount": 1,
+        "instruments": [{"base": "BTC", "quote": "USDT", "broker": "binance"}],
+    }
+    return {**defaults, **overrides}
+
+
+def simulation(status: str = "created", progress: float = 0, **overrides: Any) -> dict[str, Any]:
+    defaults = {
+        "id": "simulation-1",
+        "userId": "user-1",
+        "backtestId": "backtest-1",
+        "instruments": [{"base": "BTC", "quote": "USDT", "broker": "binance"}],
+        "budget": {"binance": {"USDT": 10000}},
+        "progress": progress,
+        "status": status,
+        "createdAt": NOW,
+        "updatedAt": NOW,
+    }
+    return {**defaults, **overrides}
+
+
+METRICS = {
+    "portfolioValue": [
+        {"date": "2025-01-01T00:00:00.000Z", "values": {"value": 10000}},
+        {"date": "2025-07-01T00:00:00.000Z", "values": {"value": 11000}},
+    ],
+    "pnl": [
+        {"date": "2025-02-01T10:00:00.000Z", "values": {"value": 1500}},
+        {"date": "2025-03-01T10:00:00.000Z", "values": {"value": -500}},
+    ],
+    "sharpeRatio": 1.234,
+}
+
+
 def invoke(*args, **kwargs):
     return runner.invoke(app, [str(a) for a in args], **kwargs)
 
@@ -79,11 +124,16 @@ def client(monkeypatch):
     }
     stub.commit_build.return_value = build("queued")
     stub.get_build.return_value = build()
+    stub.create_backtest.return_value = backtest()
+    stub.get_backtest.return_value = backtest()
+    stub.cancel_backtest.return_value = backtest()
+    stub.list_simulations.return_value = [simulation()]
     # Each command imports the client on its own, so replace it wherever it's imported.
     for module in (api_client, *(getattr(commands, name) for name in commands.__all__)):
         if hasattr(module, "StraufiClient"):
             monkeypatch.setattr(module, "StraufiClient", lambda: stub)
     monkeypatch.setattr(build_command, "POLL_SECONDS", 0)
+    monkeypatch.setattr(backtest_command, "POLL_SECONDS", 0)
     monkeypatch.setattr(api, "upload", Mock())
     return stub
 
@@ -393,6 +443,160 @@ def test_init_reports_install_failures(tmp_path, monkeypatch, client):
     assert "no network" in result.output and (tmp_path / "proj" / "strategy.py").exists()
 
 
+def run_backtest(project, *args):
+    return invoke("backtest", "-p", project, "--start", "2025-01-01", "--end", "2025-07-01", *args)
+
+
+def test_backtest_starts_on_the_last_build(project, client):
+    client.list_builds.return_value = [build(id="old", createdAt="2026-01-01T00:00:00Z"), build(id="new")]
+    result = run_backtest(project, "--budget", "Binance:usdt=10000,BTC=0.5", "--budget", "kraken:EUR=1e3")
+    assert result.exit_code == 0, result.output
+
+    build_id, start, end, budget = client.create_backtest.call_args.args
+    assert build_id == "new"
+    assert (start.isoformat(), end.isoformat()) == ("2025-01-01T00:00:00+00:00", "2025-07-01T00:00:00+00:00")
+    assert budget == {"binance": {"USDT": 10000, "BTC": 0.5}, "kraken": {"EUR": 1000}}
+    assert "Started backtest backtest-1 of build new" in result.output
+    assert "straufi backtest show backtest-1" in result.output
+
+
+def test_backtest_runs_the_build_it_is_given(project, client):
+    result = run_backtest(project, "--budget", "binance:USDT=1", "--build", "build-1")
+    assert result.exit_code == 0, result.output
+    client.get_build.assert_called_once_with("build-1")
+    client.list_builds.assert_not_called()
+
+    client.get_build.return_value = build(strategyId="strategy-2")
+    result = run_backtest(project, "--budget", "binance:USDT=1", "--build", "build-1")
+    assert result.exit_code == 1 and "another strategy" in result.output
+
+
+def test_backtest_needs_a_build(project, client):
+    result = run_backtest(project, "--budget", "binance:USDT=1")
+    assert result.exit_code == 1 and "straufi build" in result.output
+    client.create_backtest.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--start", "2025-01-01", "--budget", "binance:USDT=1"], "missing: --end"),
+        (["--wait"], "missing: --start, --end, --budget"),
+        (["--start", "2025-07-01", "--end", "2025-01-01", "--budget", "binance:USDT=1"], "must end after it starts"),
+        (["--start", "yesterday", "--end", "2025-01-01", "--budget", "binance:USDT=1"], "Invalid --start"),
+        (["--start", "2025-01-01", "--end", "2025-07-01", "--budget", "USDT=1"], "<broker>:<asset>=<amount>"),
+        (["--start", "2025-01-01", "--end", "2025-07-01", "--budget", "binance:USDT=-1"], "<asset>=<amount>"),
+        (["--start", "2025-01-01", "--end", "2025-07-01", "--budget", "binance:USDT=lots"], "<asset>=<amount>"),
+    ],
+)
+def test_backtest_refuses_invalid_options(project, client, args, message):
+    result = invoke("backtest", "-p", project, *args)
+    assert result.exit_code == 1 and message in result.output
+    client.create_backtest.assert_not_called()
+
+
+def test_backtest_waits_and_shows_the_results(project, client):
+    client.list_builds.return_value = [build()]
+    completed = simulation("completed", 1, metrics=METRICS)
+    client.list_simulations.side_effect = [[simulation()], [simulation("running", 0.5)], [completed]]
+    client.get_backtest.return_value = backtest(finishedAt=NOW)
+
+    result = run_backtest(project, "--budget", "binance:USDT=10000", "--wait")
+    assert result.exit_code == 0, result.output
+    assert client.list_simulations.call_count == 3
+    assert "11,000.00 USD (+10.00%)" in result.output and "+1,000.00 USD" in result.output
+    assert "2, 50% won" in result.output and "1.23" in result.output
+    assert "2025-02-01 10:00:00" in result.output and "-500.00" in result.output
+
+
+def test_a_failed_backtest_fails_the_command_with_its_result(project, client):
+    client.list_builds.return_value = [build()]
+    failed = simulation("failed", 0.3, failureReason="strategy-error", failureMessage="ZeroDivisionError")
+    client.list_simulations.return_value = [failed]
+
+    result = run_backtest(project, "--budget", "binance:USDT=10000", "--wait", "--json")
+    assert result.exit_code == 1
+    output = json.loads(result.stdout)  # Only one JSON document
+    assert output["status"] == "failed" and output["simulations"] == [failed]
+    assert "Backtest backtest-1 failed: ZeroDivisionError" in result.stderr
+
+
+def test_ctrl_c_cancels_the_backtest(project, client, monkeypatch):
+    client.list_builds.return_value = [build()]
+    monkeypatch.setattr(backtest_command.time, "sleep", Mock(side_effect=KeyboardInterrupt))
+    result = run_backtest(project, "--budget", "binance:USDT=1", "--wait")
+    assert result.exit_code == 130
+    client.cancel_backtest.assert_called_once_with("backtest-1")
+
+
+def test_backtest_json_has_only_json_on_stdout(project, client):
+    client.list_builds.return_value = [build()]
+    client.list_simulations.return_value = [simulation("completed", 1, metrics=METRICS)]
+    result = run_backtest(project, "--budget", "binance:USDT=10000", "--wait", "--json")
+    assert result.exit_code == 0, result.output
+
+    output = json.loads(result.stdout)
+    assert output["backtest"]["id"] == "backtest-1" and output["status"] == "completed"
+    assert output["simulations"][0]["metrics"] == METRICS
+    assert "Started backtest" in result.stderr
+
+
+def test_backtest_list(project, client):
+    client.list_backtests.return_value = [backtest(finishedAt=NOW), backtest(id="backtest-2")]
+    result = invoke("backtest", "list", "-p", project, "--limit", "5")
+    assert result.exit_code == 0, result.output
+    client.list_backtests.assert_called_once_with("strategy-1", 5)
+    assert "backtest-2" in result.output and "2025-01-01 →" in result.output
+    assert "not yet" in result.output
+
+    result = invoke("backtest", "list", "-p", project, "--json")
+    assert [b["id"] for b in json.loads(result.stdout)["backtests"]] == ["backtest-1", "backtest-2"]
+
+
+def test_backtest_show(client):
+    client.list_simulations.return_value = [simulation("running", 0.42)]
+    result = invoke("backtest", "show", "backtest-1")
+    assert result.exit_code == 0, result.output
+    client.get_backtest.assert_called_once_with("backtest-1")
+    assert "running, 42% done" in result.output and "BTC/USDT on binance" in result.output
+    assert "binance: 10000 USDT" in result.output
+
+    output = json.loads(invoke("backtest", "show", "backtest-1", "--json").stdout)
+    assert output["status"] == "running"
+
+
+def test_backtest_logs_show_the_simulated_times(client):
+    client.list_simulation_logs.return_value = iter(
+        [
+            {"ts": "2025-01-01T10:00:00.000Z", "source": "stdout", "message": "BTC: close=1\n", "truncated": False},
+            {"ts": "2025-01-01T11:00:00.000Z", "source": "stderr", "message": "Traceback", "truncated": False},
+        ]
+    )
+    result = invoke("backtest", "logs", "backtest-1")
+    assert result.exit_code == 0, result.output
+    assert "2025-01-01 10:00:00 BTC: close=1\n" in result.output
+    assert "2025-01-01 11:00:00 stderr Traceback" in result.output
+
+
+def test_backtest_logs_of_a_source(client):
+    client.list_simulation_logs.return_value = iter(
+        [
+            {"ts": "2025-01-01T10:00:00.000Z", "source": "stdout", "message": "printed", "truncated": False},
+            {"ts": "2025-01-01T11:00:00.000Z", "source": "runner", "message": "tick skipped", "truncated": False},
+        ]
+    )
+    result = invoke("backtest", "logs", "backtest-1", "--source", "stdout", "--json")
+    assert result.exit_code == 0, result.output
+    logs = json.loads(result.stdout)["logs"]
+    assert [log["message"] for log in logs] == ["printed"] and logs[0]["simulationId"] == "simulation-1"
+
+
+def test_backtest_cancel(client):
+    result = invoke("backtest", "cancel", "backtest-1")
+    assert result.exit_code == 0, result.output
+    client.cancel_backtest.assert_called_once_with("backtest-1")
+
+
 def test_instruments_of_a_broker(client):
     client.list_instruments.return_value = [
         {"base": "ETH", "quote": "USDT", "broker": "binance"},
@@ -412,6 +616,26 @@ def test_instruments_dont_need_a_login(monkeypatch):
     monkeypatch.delenv("STRAUFI_TOKEN")
     assert StraufiClient().list_instruments() == []
     assert "authorization" not in requests[0].headers
+
+
+def test_simulation_logs_read_every_page(monkeypatch):
+    log = {"ts": NOW, "source": "stdout", "message": "hi", "truncated": False}
+    requests = respond(
+        monkeypatch,
+        httpx.Response(200, json={"executionLogs": [log], "nextPageToken": "next"}),
+        httpx.Response(200, json={"executionLogs": [log]}),
+    )
+    assert len(list(StraufiClient().list_simulation_logs("simulation-1"))) == 2
+    assert [r.url.params.get("pageToken") for r in requests] == [None, "next"]
+
+
+def test_backtests_send_utc_dates(monkeypatch):
+    requests = respond(monkeypatch, httpx.Response(201, json=backtest()))
+    start = _common.parse_date("2025-01-01", "--start")
+    end = _common.parse_date("2025-07-01T02:00+02:00", "--end")
+    StraufiClient().create_backtest("build-1", start, end, {"binance": {"USDT": 1}})
+    body = json.loads(requests[0].content)
+    assert (body["startDate"], body["endDate"]) == ("2025-01-01T00:00:00Z", "2025-07-01T00:00:00Z")
 
 
 def test_errors_are_json_with_json(tmp_path):

@@ -2,7 +2,7 @@ import json
 import sys
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from rich import box
@@ -87,11 +87,22 @@ def table(columns: Iterable[str], rows: Iterable[Iterable[str]], ids: bool = Tru
     console.print(shown)
 
 
+def log(time: str, source: str, message: str) -> None:
+    """A line of logs, tagged with its source unless it's stdout."""
+    tag = "" if source == "stdout" else f" [yellow]{escape(source)}[/yellow]"
+    console.print(f"[dim]{escape(time)}[/dim]{tag} {escape(message.rstrip(chr(10)))}", soft_wrap=True)
+
+
 def format_time(value: str | None) -> str:
     """An ISO 8601 date from the API, in the local timezone."""
     if not value:
         return "-"
     return datetime.fromisoformat(value).astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+def format_utc(value: str) -> str:
+    """An ISO 8601 date from the API, in UTC: for the simulated times of backtests, which are aligned on UTC."""
+    return datetime.fromisoformat(value).astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def format_duration(seconds: float) -> str:

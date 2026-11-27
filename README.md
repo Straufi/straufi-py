@@ -8,7 +8,7 @@ straufi login              # Logs in in your browser (`--no-browser` prints the 
 straufi init my-strategy   # Creates a strategy on Straufi, and its project and virtual environment
 cd my-strategy
 straufi build              # Uploads the code and builds it on Straufi
-straufi backtest           # Opens the page to test a build on past data
+straufi backtest           # Run and manage your backtests (start one, see past backtests, see its results, its logs...)
 straufi deploy             # Opens the page to run a build
 ```
 
@@ -137,7 +137,11 @@ Run them from the project, or point to it with `--project`.
 | Command | Does |
 |---|---|
 | `straufi build` | Packages the project and builds it on Straufi. With `--dry-run`, only runs the checks and shows the files that would be packaged, without sending anything |
-| `straufi backtest` | Opens the page to backtest a build of the strategy on past data, in your browser |
+| `straufi backtest` | Backtests a build of the strategy on past data. Without options, opens the page to do it in your browser |
+| `straufi backtest list` | Lists the last backtests of the strategy |
+| `straufi backtest show <id>` | Shows a backtest: its status, metrics and trades |
+| `straufi backtest logs <id>` | Shows what the strategy printed during a backtest, at the simulated time of each tick |
+| `straufi backtest cancel <id>` | Cancels a backtest that is not finished |
 | `straufi deploy` | Opens the page to deploy a build of the strategy, in your browser |
 | `straufi status` | Shows what the strategy runs, when it runs next, and its last executions |
 | `straufi pause` / `straufi resume` | Stops or restarts the strategy. Its open orders stay open |

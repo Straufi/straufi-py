@@ -1,21 +1,31 @@
 from .models import (
+    Backtest,
     Budget,
     Build,
     BuildStatus,
     CreatedBuild,
     Execution,
+    ExecutionLog,
     InstrumentInfo,
+    Metrics,
+    Simulation,
+    SimulationStatus,
     Strategy,
     StrategyMode,
 )
 
 __all__ = [
+    "Backtest",
     "Budget",
     "Build",
     "BuildStatus",
     "CreatedBuild",
     "Execution",
+    "ExecutionLog",
     "InstrumentInfo",
+    "Metrics",
+    "Simulation",
+    "SimulationStatus",
     "Strategy",
     "StrategyMode",
 ]

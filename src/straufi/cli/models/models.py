@@ -61,3 +61,68 @@ class Execution(TypedDict):
     executionTime: str
     status: str
     failureReason: NotRequired[str]
+
+
+class SimulationStatus(StrEnum):
+    CREATED = "created"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELED = "canceled"
+
+    @property
+    def is_finished(self) -> bool:
+        return self not in (SimulationStatus.CREATED, SimulationStatus.RUNNING)
+
+
+class Backtest(TypedDict):
+    id: str
+    buildId: str
+    strategyId: str
+    startDate: str
+    endDate: str
+    recurrence: str
+    createdAt: str
+    simulationsCount: int
+    instruments: list[InstrumentInfo]
+    finishedAt: NotRequired[str]
+    """Once all its simulations are finished."""
+
+
+class MetricPoint(TypedDict):
+    date: str
+    values: dict[str, float]
+
+
+class Metrics(TypedDict):
+    portfolioValue: list[MetricPoint]
+    """The value of the portfolio in USD, at each tick."""
+    pnl: list[MetricPoint]
+    """The profit or loss in USD of each trade (a position opened then closed), when it closed."""
+    sharpeRatio: float
+
+
+class Simulation(TypedDict):
+    """One run of a backtest, with one budget."""
+
+    id: str
+    backtestId: str
+    instruments: list[InstrumentInfo]
+    budget: Budget
+    progress: float
+    status: SimulationStatus
+    createdAt: str
+    updatedAt: str
+    metrics: NotRequired[Metrics]
+    failureReason: NotRequired[str]
+    failureMessage: NotRequired[str]
+    startedAt: NotRequired[str]
+    finishedAt: NotRequired[str]
+
+
+class ExecutionLog(TypedDict):
+    ts: str
+    """When it was written: in backtests, the simulated time of the tick."""
+    source: str
+    message: str
+    truncated: bool

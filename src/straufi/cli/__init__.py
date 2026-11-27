@@ -39,6 +39,14 @@ JsonOption = Annotated[
         is_eager=True,
     ),
 ]
+BudgetOption = Annotated[
+    list[str] | None,
+    typer.Option(
+        metavar="BROKER:ASSET=AMOUNT",
+        help="What the strategy starts with on a broker, e.g. binance:USDT=1000, or binance:USDT=1000,BTC=0.5. "
+        "Repeat it for each broker.",
+    ),
+]
 
 
 def main() -> None:
@@ -108,10 +116,81 @@ def build(
     commands.build.run(path, dry_run)
 
 
-@app.command()
-def backtest(path: ProjectOption = Path("."), json_output: JsonOption = False) -> None:
-    """Open the page to test a build of the strategy on past data, in your browser."""
-    commands.backtest.run(path)
+backtest_app = typer.Typer(no_args_is_help=False)
+app.add_typer(backtest_app, name="backtest")
+
+
+@backtest_app.callback(invoke_without_command=True)
+def backtest(
+    ctx: typer.Context,
+    path: ProjectOption = Path("."),
+    start: Annotated[
+        str | None, typer.Option(metavar="DATE", help="When the backtest starts, e.g. 2025-01-01 (UTC).")
+    ] = None,
+    end: Annotated[str | None, typer.Option(metavar="DATE", help="When the backtest ends, e.g. 2025-07-01 (UTC).")] = (
+        None
+    ),
+    budget: BudgetOption = None,
+    build_id: Annotated[
+        str | None, typer.Option("--build", metavar="ID", help="The build to test. Defaults to the last one.")
+    ] = None,
+    wait: Annotated[
+        bool, typer.Option(help="Wait until the backtest is finished, and show its results. Ctrl+C cancels it.")
+    ] = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Test a build of the strategy on past data.
+
+    With --start, --end and --budget, starts the backtest from here. Without any option, opens the page to start one
+    in your browser.
+    """
+    if ctx.invoked_subcommand is None:
+        commands.backtest.run(path, start, end, budget or [], build_id, wait)
+
+
+@backtest_app.command("list")
+def backtest_list(
+    path: ProjectOption = Path("."),
+    limit: Annotated[int, typer.Option(min=1, max=100, help="How many backtests to show.")] = 20,
+    json_output: JsonOption = False,
+) -> None:
+    """List the last backtests of the strategy."""
+    commands.backtest.list_backtests(path, limit)
+
+
+@backtest_app.command("show")
+def backtest_show(
+    backtest_id: Annotated[str, typer.Argument(help="The ID of the backtest.")],
+    json_output: JsonOption = False,
+) -> None:
+    """Show a backtest: its status, metrics and trades."""
+    commands.backtest.show(backtest_id)
+
+
+@backtest_app.command("logs")
+def backtest_logs(
+    backtest_id: Annotated[str, typer.Argument(help="The ID of the backtest.")],
+    source: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--source",
+            help="Only show the logs of this source: stdout, stderr (what the strategy prints), or runner. "
+            "Can be repeated.",
+        ),
+    ] = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show what the strategy printed during a backtest, at the simulated time of each tick."""
+    commands.backtest.logs(backtest_id, set(source or ()))
+
+
+@backtest_app.command("cancel")
+def backtest_cancel(
+    backtest_id: Annotated[str, typer.Argument(help="The ID of the backtest.")],
+    json_output: JsonOption = False,
+) -> None:
+    """Cancel a backtest that is not finished."""
+    commands.backtest.cancel(backtest_id)
 
 
 @app.command()
