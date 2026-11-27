@@ -1,6 +1,6 @@
 [project]
 name = "straufi"
-version = "0.1.0a1"
+version = "0.1.0a2"
 description = "Write trading strategies for the Straufi platform, and deploy them with the straufi CLI."
 readme = "README.md"
 authors = [{ name = "Straufi Team" }]
