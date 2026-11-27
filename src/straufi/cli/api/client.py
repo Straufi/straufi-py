@@ -53,6 +53,12 @@ class StraufiClient:
     def set_active(self, strategy_id: str, active: bool) -> Strategy:
         return self._request("PATCH", f"/v1/strategies/{strategy_id}", {"isActive": active})
 
+    def deploy(self, strategy_id: str, build_id: str, budget: Budget | None = None) -> Strategy:
+        body: dict[str, Any] = {"buildId": build_id}
+        if budget is not None:
+            body["baseBudget"] = budget
+        return self._request("POST", f"/v1/strategies/{strategy_id}/promote", body)
+
     def create_build(self, strategy_id: str) -> CreatedBuild:
         return self._request("POST", f"/v1/strategies/{strategy_id}/builds")
 

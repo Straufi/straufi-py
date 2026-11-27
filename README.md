@@ -9,7 +9,7 @@ straufi init my-strategy   # Creates a strategy on Straufi, and its project and 
 cd my-strategy
 straufi build              # Uploads the code and builds it on Straufi
 straufi backtest           # Run and manage your backtests (start one, see past backtests, see its results, its logs...)
-straufi deploy             # Opens the page to run a build
+straufi deploy             # Deploy a build to paper or live trading
 ```
 
 ## Writing a strategy
@@ -142,7 +142,7 @@ Run them from the project, or point to it with `--project`.
 | `straufi backtest show <id>` | Shows a backtest: its status, metrics and trades |
 | `straufi backtest logs <id>` | Shows what the strategy printed during a backtest, at the simulated time of each tick |
 | `straufi backtest cancel <id>` | Cancels a backtest that is not finished |
-| `straufi deploy` | Opens the page to deploy a build of the strategy, in your browser |
+| `straufi deploy` | Deploys a build of the strategy. Without options, opens the page to do it in your browser |
 | `straufi status` | Shows what the strategy runs, when it runs next, and its last executions |
 | `straufi pause` / `straufi resume` | Stops or restarts the strategy. Its open orders stay open |
 | `straufi instruments` | Lists the instruments strategies can trade, e.g. `--broker binance` |
@@ -151,8 +151,7 @@ Run them from the project, or point to it with `--project`.
 
 Pass `--json` to any commands to return a single JSON document in stdout.
 
-`backtest` and `deploy` only open the webapp: you choose the build, its budget and the period of a backtest there. Build
-the code first for it to show up there.
+When using the `backtest` and `deploy` commands, if you pass no options a browser will open the webapp and let you choose the parameters. You can also pass them in the CLI directly. Give `--budget` once per broker, with one or more assets. Eg.g `--budget binance:USDT=10000,BTC=0.5 --budget coinbase:USDT=1000`.
 
 ## What gets packaged
 

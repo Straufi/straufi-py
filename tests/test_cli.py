@@ -597,6 +597,36 @@ def test_backtest_cancel(client):
     client.cancel_backtest.assert_called_once_with("backtest-1")
 
 
+def test_deploy_the_last_build(project, client, browser):
+    client.list_builds.return_value = [build(id="old", createdAt="2026-01-01T00:00:00Z"), build(id="new")]
+    client.deploy.return_value = strategy(isActive=True, activeBuildId="new")
+    result = invoke("deploy", "-p", project, "--budget", "binance:USDT=100", "--json")
+    assert result.exit_code == 0, result.output
+    client.deploy.assert_called_once_with("strategy-1", "new", {"binance": {"USDT": 100}})
+    assert json.loads(result.stdout)["strategy"]["activeBuildId"] == "new"
+    browser.assert_not_called()
+
+
+def test_deploy_the_build_it_is_given(project, client):
+    result = invoke("deploy", "-p", project, "--build", "build-1")
+    assert result.exit_code == 0, result.output
+    client.get_build.assert_called_once_with("build-1")
+    client.list_builds.assert_not_called()
+    client.deploy.assert_called_once_with("strategy-1", "build-1", None)
+
+
+def test_deploying_real_money_needs_a_yes(project, client):
+    client.get_strategy.return_value = strategy(mode="live")
+    client.deploy.return_value = strategy(mode="live")
+    result = invoke("deploy", "-p", project, "--build", "build-1", "--json")
+    assert result.exit_code == 1 and "--yes" in json.loads(result.stdout)["error"]["message"]
+    client.deploy.assert_not_called()
+
+    result = invoke("deploy", "-p", project, "--build", "build-1", "--yes")
+    assert result.exit_code == 0, result.output
+    client.deploy.assert_called_once_with("strategy-1", "build-1", None)
+
+
 def test_instruments_of_a_broker(client):
     client.list_instruments.return_value = [
         {"base": "ETH", "quote": "USDT", "broker": "binance"},

@@ -194,9 +194,22 @@ def backtest_cancel(
 
 
 @app.command()
-def deploy(path: ProjectOption = Path("."), json_output: JsonOption = False) -> None:
-    """Open the page to deploy a build of the strategy, in your browser."""
-    commands.deploy.run(path)
+def deploy(
+    path: ProjectOption = Path("."),
+    build_id: Annotated[
+        str | None, typer.Option("--build", metavar="ID", help="The build to deploy. Defaults to the last one.")
+    ] = None,
+    budget: BudgetOption = None,
+    yes: Annotated[
+        bool, typer.Option("--yes", "-y", help="Don't ask before deploying a strategy that trades real money.")
+    ] = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Deploy a build of the strategy, and start running it.
+
+    With any option, deploys it from here. Without, opens the page to deploy one in your browser.
+    """
+    commands.deploy.run(path, build_id, budget or [], yes)
 
 
 @app.command()
