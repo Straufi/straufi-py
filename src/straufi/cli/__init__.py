@@ -11,11 +11,12 @@ from .api.client import StrategyMode
 
 class RootGroup(TyperGroup):
     def invoke(self, ctx):
-        """Shows our errors as a clean message instead of a Python traceback."""
+        """Shows our errors as a clean message instead of a Python traceback, and as JSON with --json."""
         try:
             return super().invoke(ctx)
         except StraufiError as e:
             ui.error(str(e))
+            ui.result({"error": {"message": str(e)}})
             raise typer.Exit(1) from None
 
 
@@ -29,6 +30,15 @@ app = typer.Typer(
 )
 
 ProjectOption = Annotated[Path, typer.Option("--project", "-p", help="The strategy project directory.")]
+JsonOption = Annotated[
+    bool,
+    typer.Option(
+        "--json",
+        help="Print the result as JSON on stdout, and the messages for humans on stderr.",
+        callback=ui.set_json,
+        is_eager=True,
+    ),
+]
 
 
 def main() -> None:
@@ -49,7 +59,7 @@ def _root(
         bool, typer.Option("--version", "-v", callback=_version_cb, is_eager=True, help="Show the version and exit.")
     ] = False,
 ) -> None:
-    pass
+    ui.reset()
 
 
 @app.command()
@@ -57,6 +67,7 @@ def login(
     browser: Annotated[
         bool, typer.Option(help="Open the login page in your browser. With --no-browser, only print its URL.")
     ] = True,
+    json_output: JsonOption = False,
 ) -> None:
     """Log in to Straufi.
 
@@ -66,7 +77,7 @@ def login(
 
 
 @app.command()
-def logout() -> None:
+def logout(json_output: JsonOption = False) -> None:
     """Log out of Straufi."""
     commands.logout.run()
 
@@ -81,6 +92,7 @@ def init(
     install: Annotated[
         bool, typer.Option(help="Create a virtual environment and install the dependencies (uv, Poetry or pip).")
     ] = True,
+    json_output: JsonOption = False,
 ) -> None:
     """Create a new strategy on Straufi."""
     commands.init.run(path, name, mode, install)
@@ -90,36 +102,37 @@ def init(
 def build(
     path: ProjectOption = Path("."),
     dry_run: Annotated[bool, typer.Option(help="Only perform the pre-checks without creating a build.")] = False,
+    json_output: JsonOption = False,
 ) -> None:
     """Package and build your project to be used on Straufi by backtests or live run."""
     commands.build.run(path, dry_run)
 
 
 @app.command()
-def backtest(path: ProjectOption = Path(".")) -> None:
+def backtest(path: ProjectOption = Path("."), json_output: JsonOption = False) -> None:
     """Open the page to test a build of the strategy on past data, in your browser."""
     commands.backtest.run(path)
 
 
 @app.command()
-def deploy(path: ProjectOption = Path(".")) -> None:
+def deploy(path: ProjectOption = Path("."), json_output: JsonOption = False) -> None:
     """Open the page to deploy a build of the strategy, in your browser."""
     commands.deploy.run(path)
 
 
 @app.command()
-def pause(path: ProjectOption = Path(".")) -> None:
+def pause(path: ProjectOption = Path("."), json_output: JsonOption = False) -> None:
     """Stop running the strategy. Its open orders stay open."""
     commands.pause.run(path)
 
 
 @app.command()
-def resume(path: ProjectOption = Path(".")) -> None:
+def resume(path: ProjectOption = Path("."), json_output: JsonOption = False) -> None:
     """Start running the strategy again."""
     commands.resume.run(path)
 
 
 @app.command()
-def status(path: ProjectOption = Path(".")) -> None:
+def status(path: ProjectOption = Path("."), json_output: JsonOption = False) -> None:
     """Show the current informations of the strategy."""
     commands.status.run(path)

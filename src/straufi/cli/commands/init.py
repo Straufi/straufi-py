@@ -64,11 +64,13 @@ def run(
         except environment.SetupError as e:
             ui.error(str(e))
             ui.info("The project was created, but you need to install its dependencies yourself.")
+            ui.result({"strategy": strategy, "path": str(path), "installed": False, "error": {"message": str(e)}})
             raise typer.Exit(1) from None
 
         ui.success("Created the virtual environment in .venv")
         run = environment.run_hint(manager)
 
+    ui.result({"strategy": strategy, "path": str(path), "installed": install})
     ui.info("\nNext steps:")
     ui.info(f"  cd {path.name}")
     ui.info("  Edit strategy.py")

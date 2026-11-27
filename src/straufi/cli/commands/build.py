@@ -71,9 +71,11 @@ def _wait_for_build(client: StraufiClient, current: Build) -> Build:
 def run(path: Path, dry_run: bool) -> None:
     found = project.find_project(path)
     packaged = _package(found)
+    package_info = {"files": packaged.files, "checksum": packaged.sha256, "sizeBytes": len(packaged.data)}
     if dry_run:
         for file in packaged.files:
             ui.info(f"  {file}")
+        ui.result({"build": None, "reused": False, **package_info})
         return
 
     client = StraufiClient()
@@ -81,6 +83,7 @@ def run(path: Path, dry_run: bool) -> None:
         existing = _find_same_build(client, found, packaged)
     if existing is not None:
         ui.success(f"Nothing changed since build {existing['id']}")
+        ui.result({"build": existing, "reused": True, **package_info})
         return
 
     with ui.spinner("Uploading"):
@@ -94,4 +97,5 @@ def run(path: Path, dry_run: bool) -> None:
             project.python_version(),
         )
     ui.success(f"Uploaded {ui.format_size(len(packaged.data))}")
-    _wait_for_build(client, committed)
+    built = _wait_for_build(client, committed)
+    ui.result({"build": built, "reused": False, **package_info})

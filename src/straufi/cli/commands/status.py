@@ -26,6 +26,7 @@ def run(path: Path) -> None:
     )
 
     executions = client.list_executions(found.strategy_id)
+    ui.result({"strategy": strategy, "executions": executions})
     if executions:
         ui.info("")
         ui.table(

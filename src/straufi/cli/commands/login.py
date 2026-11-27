@@ -23,3 +23,4 @@ def run(browser: bool):
     if credentials.storage == "file":
         ui.warning(f"no system keyring found, your login is saved in {auth.credentials_path()} instead.")
     ui.success(f"Logged in as {email}." if (email := credentials.email) else "Logged in.")
+    ui.result({"email": credentials.email, "storage": credentials.storage})

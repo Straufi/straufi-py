@@ -10,10 +10,12 @@ from ..models import Strategy
 def open_webapp(found: project.Project, page: str) -> None:
     """Opens a page of the strategy on the webapp, or shows its URL when no browser could open it."""
     url = f"{get_webapp_url()}/strategies/{found.strategy_id}/{page}"
-    if webbrowser.open(url):
+    opened = webbrowser.open(url)
+    if opened:
         ui.success(f"Opened {url}")
     else:
         ui.info(f"Open this page in your browser: {url}")
+    ui.result({"url": url, "opened": opened})
 
 
 def get_next_run(strategy: Strategy) -> str:

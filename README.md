@@ -144,6 +144,8 @@ Run them from the project, or point to it with `--project`.
 
 `build` only builds the code again if it changed since the last build. Pressing Ctrl+C while it runs cancels it.
 
+Pass `--json` to any commands to return a single JSON document in stdout.
+
 `backtest` and `deploy` only open the webapp: you choose the build, its budget and the period of a backtest there. Build
 the code first for it to show up there.
 

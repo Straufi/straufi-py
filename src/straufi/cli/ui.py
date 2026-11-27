@@ -1,15 +1,45 @@
+import json
+import sys
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from datetime import datetime
+from typing import Any
 
 from rich import box
 from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-console = Console(highlight=False)
+_stdout = Console(highlight=False)
 errors = Console(stderr=True, highlight=False)
+# In normal mode (not json output), messages for humans go to stdout. When using json mode it's switched to stderr,
+# because json messages go to stdout.
+console = _stdout
+_is_json_mode = False
 _ID_WIDTH = 36
+
+
+def set_json(enabled: bool) -> None:
+    """The callback of --json. It never turns it off, so that it can be given to a group or to its command."""
+    global console, _is_json_mode
+    if enabled:
+        _is_json_mode, console = True, errors
+
+
+def reset() -> None:
+    global console, _is_json_mode
+    _is_json_mode, console = False, _stdout
+
+
+def is_json() -> bool:
+    return _is_json_mode
+
+
+def result(data: Any) -> None:
+    """The result of a command, printed as JSON on stdout with --json. Commands print it once, at their end."""
+    if _is_json_mode:
+        sys.stdout.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
 
 
 def success(message: str) -> None:

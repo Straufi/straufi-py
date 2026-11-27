@@ -391,3 +391,29 @@ def test_init_reports_install_failures(tmp_path, monkeypatch, client):
     result = invoke("init", tmp_path / "proj")
     assert result.exit_code == 1
     assert "no network" in result.output and (tmp_path / "proj" / "strategy.py").exists()
+
+
+def test_errors_are_json_with_json(tmp_path):
+    result = invoke("status", "-p", tmp_path, "--json")
+    assert result.exit_code == 1
+    assert "message" in json.loads(result.stdout)["error"]
+
+
+def test_json_of_status_and_dry_run(project, client):
+    client.list_executions.return_value = [execution()]
+    output = json.loads(invoke("status", "-p", project, "--json").stdout)
+    assert output["strategy"]["id"] == "strategy-1" and output["executions"][0]["id"] == "execution-1"
+
+    output = json.loads(invoke("build", "-p", project, "--dry-run", "--json").stdout)
+    assert "strategy.py" in output["files"] and output["build"] is None
+
+
+def test_json_mode_does_not_leak_into_the_next_command(project, client):
+    invoke("status", "-p", project, "--json")
+    result = invoke("status", "-p", project)
+    assert result.exit_code == 0 and not result.stdout.startswith("{")
+
+
+def test_browser_pages_with_json(project, browser):
+    output = json.loads(invoke("backtest", "-p", project, "--json").stdout)
+    assert output == {"url": "https://app.straufi.com/strategies/strategy-1/backtests/new", "opened": True}
