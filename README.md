@@ -141,6 +141,7 @@ Run them from the project, or point to it with `--project`.
 | `straufi deploy` | Opens the page to deploy a build of the strategy, in your browser |
 | `straufi status` | Shows what the strategy runs, when it runs next, and its last executions |
 | `straufi pause` / `straufi resume` | Stops or restarts the strategy. Its open orders stay open |
+| `straufi instruments` | Lists the instruments strategies can trade, e.g. `--broker binance` |
 
 `build` only builds the code again if it changed since the last build. Pressing Ctrl+C while it runs cancels it.
 

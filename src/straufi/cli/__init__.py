@@ -136,3 +136,12 @@ def resume(path: ProjectOption = Path("."), json_output: JsonOption = False) -> 
 def status(path: ProjectOption = Path("."), json_output: JsonOption = False) -> None:
     """Show the current informations of the strategy."""
     commands.status.run(path)
+
+
+@app.command()
+def instruments(
+    broker: Annotated[str | None, typer.Option(help="Only show the instruments of this broker, e.g. binance.")] = None,
+    json_output: JsonOption = False,
+) -> None:
+    """List the instruments strategies can trade."""
+    commands.instruments.run(broker)

@@ -75,16 +75,16 @@ def details(rows: Mapping[str, str]) -> None:
     console.print(grid)
 
 
-def table(columns: Iterable[str], rows: Iterable[Iterable[str]]) -> None:
-    """Shows a table whose first column holds IDs, which must stay whole to be copied."""
-    result = Table(box=box.SIMPLE_HEAD, pad_edge=False)
+def table(columns: Iterable[str], rows: Iterable[Iterable[str]], ids: bool = True) -> None:
+    """Shows a table. With `ids`, its first column holds IDs, which must stay whole to be copied."""
+    shown = Table(box=box.SIMPLE_HEAD, pad_edge=False)
     first, *others = columns
-    result.add_column(first, no_wrap=True, min_width=_ID_WIDTH)
+    shown.add_column(first, no_wrap=True, min_width=_ID_WIDTH if ids else None)
     for column in others:
-        result.add_column(column, overflow="fold")
+        shown.add_column(column, overflow="fold")
     for row in rows:
-        result.add_row(*(escape(cell) for cell in row))
-    console.print(result)
+        shown.add_row(*(escape(cell) for cell in row))
+    console.print(shown)
 
 
 def format_time(value: str | None) -> str:

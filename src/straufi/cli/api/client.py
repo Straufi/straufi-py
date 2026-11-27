@@ -7,6 +7,7 @@ from ..models import (
     BuildStatus,
     CreatedBuild,
     Execution,
+    InstrumentInfo,
     Strategy,
     StrategyMode,
 )
@@ -69,3 +70,7 @@ class StraufiClient:
     def list_executions(self, strategy_id: str, limit: int = 5) -> list[Execution]:
         query = {"pageSize": limit}
         return self._request("GET", f"/v1/strategies/{strategy_id}/executions", query=query)["executions"]
+
+    def list_instruments(self) -> list[InstrumentInfo]:
+        """The instruments strategies can trade. Doesn't need a login."""
+        return api.request("GET", "/v1/instruments")["instruments"]

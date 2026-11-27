@@ -393,6 +393,27 @@ def test_init_reports_install_failures(tmp_path, monkeypatch, client):
     assert "no network" in result.output and (tmp_path / "proj" / "strategy.py").exists()
 
 
+def test_instruments_of_a_broker(client):
+    client.list_instruments.return_value = [
+        {"base": "ETH", "quote": "USDT", "broker": "binance"},
+        {"base": "BTC", "quote": "USD", "broker": "kraken"},
+        {"base": "BTC", "quote": "USDT", "broker": "binance"},
+    ]
+    result = invoke("instruments", "--broker", "Binance", "--json")
+    assert result.exit_code == 0, result.output
+    assert [i["base"] for i in json.loads(result.stdout)["instruments"]] == ["BTC", "ETH"]
+
+    result = invoke("instruments", "--broker", "nasdaq")
+    assert "brokers are: binance, kraken" in result.output
+
+
+def test_instruments_dont_need_a_login(monkeypatch):
+    requests = respond(monkeypatch, httpx.Response(200, json={"instruments": []}))
+    monkeypatch.delenv("STRAUFI_TOKEN")
+    assert StraufiClient().list_instruments() == []
+    assert "authorization" not in requests[0].headers
+
+
 def test_errors_are_json_with_json(tmp_path):
     result = invoke("status", "-p", tmp_path, "--json")
     assert result.exit_code == 1
