@@ -1,3 +1,4 @@
+import os
 import re
 from importlib import resources
 from pathlib import Path
@@ -8,6 +9,7 @@ import typer
 from ... import __version__
 from ...lib.errors import StraufiError
 from .. import ui
+from ..api import get_webapp_url
 from ..api.client import StrategyMode, StraufiClient
 from ..local import environment, git
 
@@ -47,6 +49,16 @@ def _create_repository(path: Path) -> bool:
     return True
 
 
+def _get_cd_target(path: Path) -> str | None:
+    """The path to give to `cd` to go in the project, or None when already in it."""
+    if path == Path.cwd().resolve():
+        return None
+    try:
+        return os.path.relpath(path)
+    except ValueError:  # On another drive, on Windows
+        return str(path)
+
+
 def run(
     path: Path,
     name: str | None = None,
@@ -79,7 +91,9 @@ def run(
         content = Template((templates / template).read_text()).substitute(variables)
         (path / target).write_text(content)
 
+    url = f"{get_webapp_url()}/strategies/{strategy['id']}"
     ui.success(f"Created strategy {strategy['displayName']} ({mode}) in {path}")
+    ui.info(f"See it on {url}")
 
     run = "straufi"
     install_error: environment.SetupError | None = None
@@ -99,14 +113,15 @@ def run(
     # After the installation, so that the lock file is committed too.
     committed = _create_repository(path) if create_repository else False
 
-    output = {"strategy": strategy, "path": str(path), "installed": install, "committed": committed}
+    output = {"strategy": strategy, "url": url, "path": str(path), "installed": install, "committed": committed}
     if install_error:
         ui.result({**output, "installed": False, "error": {"message": str(install_error)}})
         raise typer.Exit(1)
 
     ui.result(output)
     ui.info("\nNext steps:")
-    ui.info(f"  cd {path.name}")
+    if cd_target := _get_cd_target(path):
+        ui.info(f"  cd {cd_target}")
     ui.info("  Edit strategy.py")
     ui.info(f"  {run} build")
     ui.info(f"  {run} backtest")

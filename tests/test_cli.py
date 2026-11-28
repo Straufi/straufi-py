@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, create_autospec
 
@@ -183,10 +184,12 @@ def test_init_creates_the_strategy_and_its_project(tmp_path, client):
     assert invoke("init", project).exit_code == 1  # Not empty anymore
 
 
-def test_init_commits_the_project_in_a_new_repository(tmp_path, client):
+def test_init_commits_the_project_in_a_new_repository(tmp_path, client, monkeypatch):
+    monkeypatch.setenv("STRAUFI_WEBAPP_URL", "https://app.test/")
     project = tmp_path / "moon"
     result = invoke("init", project, "--no-install")
     assert result.exit_code == 0, result.output
+    assert "https://app.test/strategies/strategy-1" in result.output
 
     def git_output(*args):
         return subprocess.run(["git", *args], cwd=project, capture_output=True, text=True, check=True).stdout
@@ -225,6 +228,25 @@ def test_init_warns_when_it_cannot_commit(tmp_path, client, monkeypatch):
     result = invoke("init", tmp_path / "moon", "--no-install")
     assert result.exit_code == 0, result.output
     assert "Author identity unknown" in result.output and (tmp_path / "moon" / ".git").exists()
+
+
+def test_init_defaults_to_the_current_directory(tmp_path, client, monkeypatch):
+    project = tmp_path / "moon"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    result = invoke("init", "--no-install")
+    assert result.exit_code == 0, result.output
+
+    client.create_strategy.assert_called_once_with("moon", "paper")
+    assert (project / "strategy.py").exists()
+    assert "Next steps" in result.output and "cd " not in result.output
+
+
+def test_init_shows_how_to_go_in_the_project(tmp_path, client, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = invoke("init", "nested/moon", "--no-install")
+    assert result.exit_code == 0, result.output
+    assert f"cd {Path('nested/moon')}" in result.output
 
 
 def test_init_needs_a_login_and_creates_nothing_without_it(tmp_path):

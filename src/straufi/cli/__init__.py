@@ -92,7 +92,9 @@ def logout(json_output: JsonOption = False) -> None:
 
 @app.command()
 def init(
-    path: Annotated[Path, typer.Argument(help="Directory of the new project, e.g. my-strategy.")],
+    path: Annotated[
+        Path, typer.Argument(help="Directory of the new project, e.g. my-strategy. Defaults to the current one.")
+    ] = Path("."),
     name: Annotated[str | None, typer.Option(help="Name of the strategy. Defaults to the directory's.")] = None,
     mode: Annotated[StrategyMode, typer.Option(help="Trade with fake money (paper) or real money (live).")] = (
         StrategyMode.PAPER
