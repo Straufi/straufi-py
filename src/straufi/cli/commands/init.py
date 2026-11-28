@@ -47,6 +47,7 @@ def run(
     for template, target in [
         ("pyproject.toml.tmpl", "pyproject.toml"),
         ("README.md.tmpl", "README.md"),
+        ("AGENTS.md.tmpl", "AGENTS.md"),
         ("strategy.py.tmpl", "strategy.py"),
         ("gitignore.tmpl", ".gitignore"),
     ]:

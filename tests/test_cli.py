@@ -170,7 +170,13 @@ def test_init_creates_the_strategy_and_its_project(tmp_path, client):
     assert result.exit_code == 0, result.output
 
     client.create_strategy.assert_called_once_with("2 moon-shot", "live")
-    assert {p.name for p in project.iterdir()} == {"pyproject.toml", "README.md", "strategy.py", ".gitignore"}
+    assert {p.name for p in project.iterdir()} == {
+        "pyproject.toml",
+        "README.md",
+        "AGENTS.md",
+        "strategy.py",
+        ".gitignore",
+    }
     assert "class Strategy2MoonShot(Strategy)" in (project / "strategy.py").read_text()
     assert tomllib.loads((project / "pyproject.toml").read_text())["tool"]["straufi"]["id"] == "strategy-1"
     assert invoke("init", project).exit_code == 1  # Not empty anymore

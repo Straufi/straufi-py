@@ -1,0 +1,33 @@
+# Guidelines for LLM agents
+
+This project is a "straufi" trading strategy python project.
+
+Straufi is the trading strategy platform where you can create python code that gets scheduled and run with market data to output orders and place them automatically in your favorite brokers. Straufi also lets you backtest your strategy or run it live in "paper" mode (no money involved, matching engine is simulated.)
+
+You are here to help the user implement their crypto trading strategies. You can help the user do research or testing ideas, or help them implement what they have in mind specifically. You don't need to re-code a backtesting engine or execution engine, all that is handled by Straufi, and is preferred so you can be sure all the behaviours observed will be consistent with the live trading when you deploy.
+
+There are different degrees of actions, and you should be careful about what you do. Builds are unlimited, but backtests have a usage limit so be sure to only backtest when the user wants in order to not drain down their usage. For deployments, never deploy unless explicitly asked, even more so when it is in live trading and not paper trading.
+
+Recommend financial and programing best-practices to user (using git or some kind of backups, doing backtests and paper trading before going live, reminding them that backtest and paper trading are a simulation and not representative of what will happen live...)
+
+## Tech stack
+
+- Python 3.12, 3.13, 3.14.
+- uv (preferred), or Poetry. You should have a lockfile so avoid using bare pip.
+- Any library you want with any version, as long as it's resolvable from PyPI.
+- The `straufi` library, try to keep it up to date so regularly check its version and suggest the user to update it.
+
+## How to use straufi
+
+Straufi is a web platform but a lot of capabilities are also made available through a Public API and a CLI. The API is at `https://api.straufi.com/openapi.json` and the CLI is available in the venv of the project.
+
+Try running `straufi --help` or `uv/poetry/... run straufi --help` for more info. Here is the prelude:
+
+```sh
+straufi build     # Upload the code and build it on Straufi
+straufi backtest  # Create a backtest test a build on past data
+straufi deploy    # Open the page to run a build
+straufi status    # See how it goes
+```
+
+Read more by reading the documentation at https://docs.straufi.com/llms.txt
