@@ -5,7 +5,7 @@ Write trading strategies in Python, and run them on [Straufi](https://straufi.co
 ```sh
 uv add straufi             # or `poetry add straufi` or `pip install straufi`
 straufi login              # Logs in in your browser
-straufi init my-strategy   # Creates a strategy on Straufi, and its project and virtual environment
+straufi init my-strategy   # Creates a strategy on Straufi, and its project, virtual environment and git repository
 cd my-strategy
 
 straufi build              # Uploads the code and builds it on Straufi

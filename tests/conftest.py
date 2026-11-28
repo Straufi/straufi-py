@@ -1,3 +1,5 @@
+import os
+
 import keyring
 import pytest
 from keyring.backend import KeyringBackend
@@ -29,6 +31,16 @@ def config_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.delenv("STRAUFI_TOKEN", raising=False)
     return tmp_path / "config" / "straufi"
+
+
+@pytest.fixture(autouse=True)
+def isolated_git(monkeypatch):
+    """Never use the user's git config (signing, hooks...), and always have an identity to commit."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.com")
 
 
 @pytest.fixture(autouse=True)

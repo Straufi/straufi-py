@@ -100,10 +100,11 @@ def init(
     install: Annotated[
         bool, typer.Option(help="Create a virtual environment and install the dependencies (uv, Poetry or pip).")
     ] = True,
+    git: Annotated[bool, typer.Option(help="Create a git repository and commit the project in it.")] = True,
     json_output: JsonOption = False,
 ) -> None:
     """Create a new strategy on Straufi."""
-    commands.init.run(path, name, mode, install)
+    commands.init.run(path, name, mode, install, git)
 
 
 @app.command()

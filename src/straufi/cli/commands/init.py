@@ -9,7 +9,7 @@ from ... import __version__
 from ...lib.errors import StraufiError
 from .. import ui
 from ..api.client import StrategyMode, StraufiClient
-from ..local import environment
+from ..local import environment, git
 
 
 def _get_project_name(directory: str) -> str:
@@ -23,11 +23,36 @@ def _get_class_name(directory: str) -> str:
     return name
 
 
+def _create_repository(path: Path) -> bool:
+    """Creates a git repository with a first commit of the project. Returns whether it was committed."""
+    if not git.is_available():
+        ui.warning("git isn't installed, so no repository was created.")
+        return False
+    if git.is_inside_repository(path):
+        ui.info(f"{path} is already in a git repository: no new one was created, and nothing was committed.")
+        return False
+
+    try:
+        git.init(path)
+    except git.GitError as e:
+        ui.warning(str(e))
+        return False
+    try:
+        git.commit_all(path, "Initial commit")
+    except git.GitError as e:
+        ui.warning(f"Created a git repository, but could not commit the project. {e}")
+        return False
+
+    ui.success("Created a git repository and committed the project")
+    return True
+
+
 def run(
     path: Path,
     name: str | None = None,
     mode: StrategyMode = StrategyMode.PAPER,
     install: bool = True,
+    create_repository: bool = True,
 ) -> None:
     path = path.resolve()
     if path.exists() and (not path.is_dir() or any(path.iterdir())):
@@ -57,21 +82,29 @@ def run(
     ui.success(f"Created strategy {strategy['displayName']} ({mode}) in {path}")
 
     run = "straufi"
+    install_error: environment.SetupError | None = None
     if install:
         manager = environment.detect_manager()
         try:
             with ui.spinner(f"Installing the dependencies with {manager}"):
                 environment.create(path, manager)
         except environment.SetupError as e:
+            install_error = e
             ui.error(str(e))
             ui.info("The project was created, but you need to install its dependencies yourself.")
-            ui.result({"strategy": strategy, "path": str(path), "installed": False, "error": {"message": str(e)}})
-            raise typer.Exit(1) from None
+        else:
+            ui.success("Created the virtual environment in .venv")
+            run = environment.run_hint(manager)
 
-        ui.success("Created the virtual environment in .venv")
-        run = environment.run_hint(manager)
+    # After the installation, so that the lock file is committed too.
+    committed = _create_repository(path) if create_repository else False
 
-    ui.result({"strategy": strategy, "path": str(path), "installed": install})
+    output = {"strategy": strategy, "path": str(path), "installed": install, "committed": committed}
+    if install_error:
+        ui.result({**output, "installed": False, "error": {"message": str(install_error)}})
+        raise typer.Exit(1)
+
+    ui.result(output)
     ui.info("\nNext steps:")
     ui.info(f"  cd {path.name}")
     ui.info("  Edit strategy.py")

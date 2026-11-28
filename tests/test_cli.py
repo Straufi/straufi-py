@@ -20,7 +20,7 @@ from straufi.cli.auth import auth
 from straufi.cli.commands import _common
 from straufi.cli.commands import backtest as backtest_command
 from straufi.cli.commands import build as build_command
-from straufi.cli.local import environment
+from straufi.cli.local import environment, git
 
 runner = CliRunner()
 NOW = "2026-10-01T10:00:00Z"
@@ -176,10 +176,55 @@ def test_init_creates_the_strategy_and_its_project(tmp_path, client):
         "AGENTS.md",
         "strategy.py",
         ".gitignore",
+        ".git",
     }
     assert "class Strategy2MoonShot(Strategy)" in (project / "strategy.py").read_text()
     assert tomllib.loads((project / "pyproject.toml").read_text())["tool"]["straufi"]["id"] == "strategy-1"
     assert invoke("init", project).exit_code == 1  # Not empty anymore
+
+
+def test_init_commits_the_project_in_a_new_repository(tmp_path, client):
+    project = tmp_path / "moon"
+    result = invoke("init", project, "--no-install")
+    assert result.exit_code == 0, result.output
+
+    def git_output(*args):
+        return subprocess.run(["git", *args], cwd=project, capture_output=True, text=True, check=True).stdout
+
+    assert git_output("status", "--porcelain") == ""
+    assert set(git_output("ls-files").split()) == {
+        "pyproject.toml",
+        "README.md",
+        "AGENTS.md",
+        "strategy.py",
+        ".gitignore",
+    }
+    assert git_output("log", "--format=%s") == "Initial commit\n"
+
+
+def test_init_without_git(tmp_path, client):
+    project = tmp_path / "moon"
+    result = invoke("init", project, "--no-install", "--no-git")
+    assert result.exit_code == 0, result.output
+    assert not (project / ".git").exists()
+
+
+def test_init_does_not_nest_repositories(tmp_path, client):
+    subprocess.run(["git", "init"], cwd=tmp_path, capture_output=True, check=True)
+    project = tmp_path / "moon"
+    result = invoke("init", project, "--no-install")
+    assert result.exit_code == 0, result.output
+    assert "already in a git repository" in result.output and not (project / ".git").exists()
+
+
+def test_init_warns_when_it_cannot_commit(tmp_path, client, monkeypatch):
+    def fail(*_):
+        raise git.GitError("Author identity unknown")
+
+    monkeypatch.setattr(git, "commit_all", fail)
+    result = invoke("init", tmp_path / "moon", "--no-install")
+    assert result.exit_code == 0, result.output
+    assert "Author identity unknown" in result.output and (tmp_path / "moon" / ".git").exists()
 
 
 def test_init_needs_a_login_and_creates_nothing_without_it(tmp_path):
@@ -424,7 +469,7 @@ def test_init_creates_the_environment(tmp_path, monkeypatch, manager, client):
     monkeypatch.setenv("VIRTUAL_ENV", "/some/other/venv")
     monkeypatch.setattr(environment, "detect_manager", lambda: manager)
     monkeypatch.setattr(environment.subprocess, "run", fake_run)
-    result = invoke("init", tmp_path / "proj")
+    result = invoke("init", tmp_path / "proj", "--no-git")
     assert result.exit_code == 0, result.output
     assert f"{environment.run_hint(manager)} backtest" in result.output
 
@@ -444,7 +489,7 @@ def test_init_reports_install_failures(tmp_path, monkeypatch, client):
     monkeypatch.setattr(
         environment.subprocess, "run", lambda command, **_: subprocess.CompletedProcess(command, 1, "", "no network")
     )
-    result = invoke("init", tmp_path / "proj")
+    result = invoke("init", tmp_path / "proj", "--no-git")
     assert result.exit_code == 1
     assert "no network" in result.output and (tmp_path / "proj" / "strategy.py").exists()
 
