@@ -1,0 +1,89 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: check
+        run: |
+          paths=(src pyproject.toml uv.lock)
+          commits_since() { git rev-list --count "$1..HEAD" -- "${paths[@]}"; }
+
+          changed=true
+          if git rev-parse -q --verify refs/tags/nightly >/dev/null && [ "$(commits_since nightly)" = 0 ]; then
+            echo "Nothing to package since the last nightly."
+            changed=false
+          fi
+          release=$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || true)
+          if [ -n "$release" ] && [ "$(commits_since "$release")" = 0 ]; then
+            echo "Nothing to package since $release."
+            changed=false
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: changes
+    if: needs.changes.outputs.changed == 'true'
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  publish:
+    needs: [changes, ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Set the nightly version
+        id: version
+        run: |
+          uv version --frozen --bump patch --bump dev="$(date -u +%Y%m%d)"
+          echo "version=$(uv version --short)" >> "$GITHUB_OUTPUT"
+
+      - run: uv build --no-sources
+
+      - name: Replace the nightly release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          release=$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || true)
+          {
+            echo "Built from ${GITHUB_SHA::7}. Install it with:"
+            echo
+            echo '```'
+            echo "uv tool install https://github.com/$GITHUB_REPOSITORY/releases/download/nightly/straufi-$VERSION-py3-none-any.whl"
+            echo '```'
+            if [ -n "$release" ]; then
+              echo
+              echo "### Changes since $release"
+              echo
+              git log --format='* %s (%h)' "$release..HEAD"
+            fi
+          } > notes.md
+
+          gh release delete nightly --yes --cleanup-tag || true
+          gh release create nightly dist/* \
+            --prerelease --latest=false \
+            --target "$GITHUB_SHA" \
+            --title "Nightly $VERSION" \
+            --notes-file notes.md

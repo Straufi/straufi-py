@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Runs on the release PR: release-please opens it with GITHUB_TOKEN, which doesn't
+  # trigger `pull_request` runs, so release.yml dispatches this workflow on its branch.
+  workflow_dispatch:
+  # Run before publishing, by release.yml and nightly.yml.
+  workflow_call:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
