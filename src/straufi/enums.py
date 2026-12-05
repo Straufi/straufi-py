@@ -50,7 +50,8 @@ class OrderTimeInForce(_LooseEnum):
     GTC = "GTC"
     """Good 'til canceled: the order stays in the order book until it's filled or canceled."""
     IOC = "IOC"
-    """Immediate or cancel: whatever can't be filled right away is canceled."""
+    """Immediate or cancel: the order fills right away, or it expires (EXPIRED status) without waiting in the
+    order book. Not available on LIMIT_MAKER orders."""
 
 
 class OrderStatus(_LooseEnum):

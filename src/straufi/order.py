@@ -27,6 +27,7 @@ _TIME_IN_FORCE_TYPES = {
     OrderType.ICEBERG,
     OrderType.STOP_LOSS_LIMIT,
     OrderType.TAKE_PROFIT_LIMIT,
+    OrderType.LIMIT_MAKER,
 }
 _DATETIME_FIELDS = ("submitted_at", "new_at", "triggered_at", "last_partially_filled_at")
 
@@ -203,6 +204,8 @@ class Order:
 
         if self.type not in _TIME_IN_FORCE_TYPES:
             _forbid_setter("time_in_force", reason=f"{self.type.name} orders don't stay in the order book")
+        elif self.type is OrderType.LIMIT_MAKER and self.time_in_force is not OrderTimeInForce.GTC:
+            _fail_validation("time_in_force must be GTC: LIMIT_MAKER orders wait in the order book.")
 
     def to_dict(self) -> dict[str, Any]:
         """JSON-compatible dict containing every field that has a value.

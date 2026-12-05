@@ -34,7 +34,10 @@ def test_limit_orders_default_to_gtc():
     assert (
         Order(instrument=PEPE, type="LIMIT", side="BUY", volume=1, limit_price=2).time_in_force is OrderTimeInForce.GTC
     )
-    assert Order(instrument=PEPE, type="LIMIT_MAKER", side="BUY", volume=1, limit_price=2).time_in_force is None
+    assert (
+        Order(instrument=PEPE, type="LIMIT_MAKER", side="BUY", volume=1, limit_price=2).time_in_force
+        is OrderTimeInForce.GTC
+    )
 
 
 def test_numpy_numbers_are_accepted():
@@ -50,6 +53,7 @@ def test_numpy_numbers_are_accepted():
         ({"type": "MARKET", "side": "BUY", "volume": 1, "limit_price": 1}, "limit_price can't be set"),
         ({"type": "MARKET", "side": "BUY", "volume": 1, "time_in_force": "GTC"}, "time_in_force can't be set"),
         ({"type": "LIMIT", "side": "BUY", "volume": 1}, "limit_price is required"),
+        ({"type": "LIMIT_MAKER", "side": "BUY", "volume": 1, "limit_price": 1, "time_in_force": "IOC"}, "must be GTC"),
         ({"type": "LIMIT", "side": "BUY", "quote_volume": 1, "limit_price": 1}, "volume is required"),
         ({"type": "LIMIT", "side": "BUY", "volume": -1, "limit_price": 1}, "greater than 0"),
         ({"type": "STOP_LOSS", "side": "SELL", "volume": 1}, "trigger_price, a trailing_delta"),
