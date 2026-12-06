@@ -98,7 +98,9 @@ class Metrics(TypedDict):
     portfolioValue: list[MetricPoint]
     """The value of the portfolio in USD, at each tick."""
     pnl: list[MetricPoint]
-    """The profit or loss in USD of each trade (a position opened then closed), when it closed."""
+    """The profit or loss in USD of each trade (a position opened then closed), net of its fees, when it closed."""
+    fees: list[MetricPoint]
+    """The fees in USD of each filled order, when it filled."""
     sharpeRatio: float
 
 

@@ -102,6 +102,10 @@ METRICS = {
         {"date": "2025-02-01T10:00:00.000Z", "values": {"value": 1500}},
         {"date": "2025-03-01T10:00:00.000Z", "values": {"value": -500}},
     ],
+    "fees": [
+        {"date": "2025-01-01T10:00:00.000Z", "values": {"value": 12.5}},
+        {"date": "2025-02-01T10:00:00.000Z", "values": {"value": 13.25}},
+    ],
     "sharpeRatio": 1.234,
 }
 
@@ -578,7 +582,7 @@ def test_backtest_waits_and_shows_the_results(project, client):
     assert result.exit_code == 0, result.output
     assert client.list_simulations.call_count == 3
     assert "11,000.00 USD (+10.00%)" in result.output and "+1,000.00 USD" in result.output
-    assert "2, 50% won" in result.output and "1.23" in result.output
+    assert "2, 50% won" in result.output and "1.23" in result.output and "25.75 USD" in result.output
     assert "2025-02-01 10:00:00" in result.output and "-500.00" in result.output
 
 

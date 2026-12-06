@@ -219,6 +219,7 @@ def _metrics(metrics: Metrics) -> dict[str, str]:
         change = f" ({values[-1] / values[0] - 1:+.2%})" if values[0] else ""
         rows["Final value"] = f"{values[-1]:,.2f} USD{change}, from {values[0]:,.2f} USD"
     rows["PnL"] = f"{sum(trades):+,.2f} USD"
+    rows["Fees"] = f"{sum(fee['values']['value'] for fee in metrics['fees']):,.2f} USD"
     rows["Trades"] = f"{len(trades)}, {wins / len(trades):.0%} won" if trades else "0"
     rows["Sharpe ratio"] = f"{metrics['sharpeRatio']:.2f}"
     return rows
