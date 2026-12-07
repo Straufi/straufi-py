@@ -94,14 +94,34 @@ class MetricPoint(TypedDict):
     values: dict[str, float]
 
 
+class InstrumentPnl(TypedDict):
+    instrument: InstrumentInfo
+    pnl: float
+    """The sum of the PnL of its trades in USD, net of their fees."""
+
+
 class Metrics(TypedDict):
+    """Returns are fractions (0.1 is 10%). The gateway leaves out the ratios whose denominator is 0."""
+
     portfolioValue: list[MetricPoint]
-    """The value of the portfolio in USD, at each tick."""
+    buyAndHold: list[MetricPoint]
     pnl: list[MetricPoint]
-    """The profit or loss in USD of each trade (a position opened then closed), net of its fees, when it closed."""
     fees: list[MetricPoint]
-    """The fees in USD of each filled order, when it filled."""
+    totalReturn: float
+    buyAndHoldReturn: float
+    cagr: NotRequired[float]
+    volatility: float
     sharpeRatio: float
+    sortinoRatio: NotRequired[float]
+    calmarRatio: NotRequired[float]
+    maxDrawdown: float
+    maxDrawdownDurationMs: float
+    timeInMarket: float
+    turnover: float
+    totalFees: float
+    averageTrade: NotRequired[float]
+    profitFactor: NotRequired[float]
+    instrumentPnl: list[InstrumentPnl]
 
 
 class Simulation(TypedDict):

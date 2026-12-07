@@ -176,6 +176,52 @@ def _day(value: str) -> str:
     return ui.format_utc(value).split(" ")[0]
 
 
+def _percent(fraction: float | None) -> str:
+    """In scientific notation past 1,000,000%, as the CAGR of a short backtest can be."""
+    if fraction is None:
+        return "-"
+    return f"{fraction:+.2%}" if abs(fraction) < 1e4 else f"{fraction * 100:+.2e}%"
+
+
+def _ratio(value: float | None) -> str:
+    return "-" if value is None else f"{value:.2f}"
+
+
+def _duration(ms: float) -> str:
+    for unit, unit_ms in (("day", 86_400_000), ("hour", 3_600_000)):
+        if ms >= unit_ms:
+            count = ms / unit_ms
+            return f"{count:g} {unit}" if count == 1 else f"{count:.3g} {unit}s"
+    return f"{ms / 60_000:.3g} minutes"
+
+
+def _metrics(metrics: Metrics) -> dict[str, str]:
+    """The figures of the webapp's backtest page."""
+    trades = [trade["values"]["value"] for trade in metrics["pnl"]]
+    wins = sum(1 for pnl in trades if pnl > 0)
+    rows = {}
+    if values := [point["values"]["value"] for point in metrics["portfolioValue"]]:
+        rows["Final value"] = f"{values[-1]:,.2f} USD, from {values[0]:,.2f} USD"
+    rows["Return"] = f"{_percent(metrics['totalReturn'])}, {_percent(metrics['buyAndHoldReturn'])} with buy and hold"
+    rows["CAGR"] = _percent(metrics.get("cagr"))
+    rows["Volatility"] = f"{metrics['volatility']:.2%}"
+    rows["Sharpe ratio"] = _ratio(metrics["sharpeRatio"])
+    rows["Sortino ratio"] = _ratio(metrics.get("sortinoRatio"))
+    rows["Calmar ratio"] = _ratio(metrics.get("calmarRatio"))
+    rows["Max drawdown"] = f"{-metrics['maxDrawdown']:.2%}"
+    if duration := metrics["maxDrawdownDurationMs"]:
+        rows["Max drawdown"] += f", longest one lasted {_duration(duration)}"
+    rows["Time in market"] = f"{metrics['timeInMarket']:.0%}"
+    rows["Turnover"] = f"{metrics['turnover']:.2f}x"
+    rows["PnL"] = f"{sum(trades):+,.2f} USD"
+    rows["Fees"] = f"{metrics['totalFees']:,.2f} USD"
+    rows["Trades"] = f"{len(trades)}, {wins / len(trades):.0%} won" if trades else "0"
+    average = metrics.get("averageTrade")
+    rows["Average trade"] = "-" if average is None else f"{average:+,.2f} USD"
+    rows["Profit factor"] = _ratio(metrics.get("profitFactor"))
+    return rows
+
+
 def _show(backtest: Backtest, simulations: list[Simulation]) -> None:
     status = get_status(simulations)
     instruments = [f"{i['base']}/{i['quote']} on {i['broker']}" for i in backtest["instruments"]]
@@ -201,6 +247,19 @@ def _show(backtest: Backtest, simulations: list[Simulation]) -> None:
         if metrics := simulation.get("metrics"):
             rows.update(_metrics(metrics))
         ui.details(rows)
+        if metrics and metrics["instrumentPnl"]:
+            ui.info("")
+            ui.table(
+                ["Instrument", "PnL (USD)"],
+                [
+                    [
+                        f"{i['instrument']['base']}/{i['instrument']['quote']} on {i['instrument']['broker']}",
+                        f"{i['pnl']:+,.2f}",
+                    ]
+                    for i in metrics["instrumentPnl"]
+                ],
+                ids=False,
+            )
         if metrics and metrics["pnl"]:
             ui.info("")
             ui.table(
@@ -208,18 +267,3 @@ def _show(backtest: Backtest, simulations: list[Simulation]) -> None:
                 [[ui.format_utc(trade["date"]), f"{trade['values']['value']:+,.2f}"] for trade in metrics["pnl"]],
                 ids=False,
             )
-
-
-def _metrics(metrics: Metrics) -> dict[str, str]:
-    """The figures of the webapp's backtest page."""
-    trades = [trade["values"]["value"] for trade in metrics["pnl"]]
-    wins = sum(1 for pnl in trades if pnl > 0)
-    rows = {}
-    if values := [point["values"]["value"] for point in metrics["portfolioValue"]]:
-        change = f" ({values[-1] / values[0] - 1:+.2%})" if values[0] else ""
-        rows["Final value"] = f"{values[-1]:,.2f} USD{change}, from {values[0]:,.2f} USD"
-    rows["PnL"] = f"{sum(trades):+,.2f} USD"
-    rows["Fees"] = f"{sum(fee['values']['value'] for fee in metrics['fees']):,.2f} USD"
-    rows["Trades"] = f"{len(trades)}, {wins / len(trades):.0%} won" if trades else "0"
-    rows["Sharpe ratio"] = f"{metrics['sharpeRatio']:.2f}"
-    return rows

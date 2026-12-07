@@ -106,7 +106,24 @@ METRICS = {
         {"date": "2025-01-01T10:00:00.000Z", "values": {"value": 12.5}},
         {"date": "2025-02-01T10:00:00.000Z", "values": {"value": 13.25}},
     ],
+    "buyAndHold": [
+        {"date": "2025-01-01T00:00:00.000Z", "values": {"value": 10000}},
+        {"date": "2025-07-01T00:00:00.000Z", "values": {"value": 10500}},
+    ],
+    "totalReturn": 0.1,
+    "buyAndHoldReturn": 0.05,
+    "cagr": 0.2122,
+    "volatility": 0.3141,
     "sharpeRatio": 1.234,
+    "sortinoRatio": 2.5,
+    "maxDrawdown": 0.0812,
+    "maxDrawdownDurationMs": 1.5 * 86_400_000,
+    "timeInMarket": 0.62,
+    "turnover": 3.5,
+    "totalFees": 25.75,
+    "averageTrade": 500,
+    "profitFactor": 3,
+    "instrumentPnl": [{"instrument": {"base": "BTC", "quote": "USDT", "broker": "binance"}, "pnl": 1000}],
 }
 
 
@@ -581,8 +598,12 @@ def test_backtest_waits_and_shows_the_results(project, client):
     result = run_backtest(project, "--budget", "binance:USDT=10000", "--wait")
     assert result.exit_code == 0, result.output
     assert client.list_simulations.call_count == 3
-    assert "11,000.00 USD (+10.00%)" in result.output and "+1,000.00 USD" in result.output
+    assert "11,000.00 USD, from 10,000.00 USD" in result.output and "+1,000.00 USD" in result.output
+    assert "+10.00%, +5.00% with buy and hold" in result.output and "+21.22%" in result.output
+    assert "-8.12%" in result.output and "1.5 days" in result.output
     assert "2, 50% won" in result.output and "1.23" in result.output and "25.75 USD" in result.output
+    assert "62%" in result.output and "3.50x" in result.output and "+500.00 USD" in result.output
+    assert "BTC/USDT on binance" in result.output and "+1,000.00" in result.output
     assert "2025-02-01 10:00:00" in result.output and "-500.00" in result.output
 
 
