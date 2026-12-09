@@ -23,9 +23,9 @@ class $class_name(Strategy):
                 "rsi14": RSI(period=14),  # -> column "rsi14"
                 "bb": BollingerBands(period=20),  # -> columns "bb_upper", "bb_middle" and "bb_lower"
             },
-            lookback=24 * 120,  # Number of candles of history
-            interval="1h",  # The size of the candles
-            frequency=Every("1h"),  # When the strategy runs (must be a multiple of "interval")
+            lookback=24,  # Number of candles of history
+            interval="2h",  # The size of the candles
+            frequency=Every("2h"),  # When the strategy runs (must be a multiple of "interval")
         )
 
     def run(self) -> None:
