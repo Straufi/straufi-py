@@ -3,7 +3,20 @@ from datetime import timedelta
 import pytest
 
 from straufi import Config, Every, Frequency, Instrument, ValidationError
-from straufi.indicators import ATR, EMA, MACD, RSI, SMA, BollingerBands
+from straufi.indicators import (
+    ADX,
+    ATR,
+    EMA,
+    MACD,
+    RSI,
+    SMA,
+    AwesomeOscillator,
+    BollingerBands,
+    Ichimoku,
+    ParabolicSAR,
+    StochasticRSI,
+    SuperTrend,
+)
 
 PEPE = Instrument("pepe", "usdt", "Binance")
 DOGE = Instrument("DOGE", "USDT", "binance")
@@ -134,11 +147,77 @@ def test_invalid_configs(kwargs, message):
         Config(**kwargs)
 
 
+@pytest.mark.parametrize(
+    ("indicator", "expected"),
+    [
+        (
+            ADX(),
+            {
+                "indicatorName": "adx",
+                "parameters": {"period": 14, "smoothingPeriod": 14},
+                "columns": {"adx": "key_adx", "plusDi": "key_plus_di", "minusDi": "key_minus_di"},
+            },
+        ),
+        (
+            Ichimoku(),
+            {
+                "indicatorName": "ichimoku",
+                "parameters": {"conversionPeriod": 9, "basePeriod": 26, "leadingSpanBPeriod": 52, "displacement": 26},
+                "columns": {
+                    "conversion": "key_conversion",
+                    "base": "key_base",
+                    "leadingSpanA": "key_leading_span_a",
+                    "leadingSpanB": "key_leading_span_b",
+                },
+            },
+        ),
+        (
+            StochasticRSI(k_smoothing=1, price_type="open"),
+            {
+                "indicatorName": "stochastic-rsi",
+                "parameters": {
+                    "rsiPeriod": 14,
+                    "stochasticPeriod": 14,
+                    "kSmoothing": 1,
+                    "dPeriod": 3,
+                    "priceType": "open",
+                },
+                "columns": {"k": "key_k", "d": "key_d"},
+            },
+        ),
+        (
+            SuperTrend(multiplier=2),
+            {
+                "indicatorName": "supertrend",
+                "parameters": {"period": 10, "multiplier": 2.0},
+                "columns": {"supertrend": "key_supertrend", "direction": "key_direction"},
+            },
+        ),
+        (
+            ParabolicSAR(),
+            {
+                "indicatorName": "parabolic-sar",
+                "parameters": {"acceleration": 0.02, "maxAcceleration": 0.2},
+                "columns": {"psar": "key"},
+            },
+        ),
+    ],
+)
+def test_indicator_manifest(indicator, expected):
+    assert indicator.to_dict("key") == expected
+
+
 def test_invalid_indicators():
     with pytest.raises(ValidationError, match="greater than 0"):
         RSI(period=0)
     with pytest.raises(ValidationError, match="must be smaller"):
         MACD(short_period=26, long_period=12)
+    with pytest.raises(ValidationError, match="must be smaller"):
+        AwesomeOscillator(short_period=34, long_period=5)
+    with pytest.raises(ValidationError, match="SuperTrend multiplier must be greater than 0"):
+        SuperTrend(multiplier=0)
+    with pytest.raises(ValidationError, match="ParabolicSAR acceleration must be a number"):
+        ParabolicSAR(acceleration="fast")  # pyright: ignore[reportArgumentType]
     with pytest.raises(ValidationError, match="price_type"):
         SMA(period=5, price_type="median")
 
