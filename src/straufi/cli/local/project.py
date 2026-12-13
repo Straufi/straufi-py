@@ -17,7 +17,7 @@ _ENTRYPOINT = re.compile(r"^[A-Za-z_][\w.]*:[A-Za-z_]\w*$")
 _STRAUFI_DEPENDENCY = re.compile(r"\s*straufi(?![\w.-])", re.IGNORECASE)
 LOCKFILES = ("uv.lock", "poetry.lock", "pylock.toml", "requirements.txt")
 """In the order the builder looks for them."""
-SUPPORTED_PYTHON_VERSIONS = ("3.12", "3.13", "3.14")
+SUPPORTED_PYTHON_VERSIONS = ("3.12", "3.13", "3.14", "3.15")
 
 
 class ProjectError(StraufiError):
