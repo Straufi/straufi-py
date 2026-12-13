@@ -291,7 +291,9 @@ def test_project_without_strategy_points_to_init(project):
 
 def test_dry_run_shows_user_errors_without_our_frames(project):
     strategy = project / "strategy.py"
-    strategy.write_text(strategy.read_text().replace("lookback=24 * 120", "lookback=1 / 0"))
+    source = strategy.read_text()
+    assert "lookback=24," in source
+    strategy.write_text(source.replace("lookback=24,", "lookback=1 / 0,"))
     result = invoke("build", "-p", project, "--dry-run")
     assert result.exit_code == 1
     assert "ZeroDivisionError" in result.output and "strategy.py" in result.output

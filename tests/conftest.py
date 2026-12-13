@@ -29,7 +29,8 @@ class MemoryKeyring(KeyringBackend):
 @pytest.fixture(autouse=True)
 def config_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.delenv("STRAUFI_TOKEN", raising=False)
+    for name in ("STRAUFI_TOKEN", "STRAUFI_API_URL", "STRAUFI_WEBAPP_URL"):
+        monkeypatch.delenv(name, raising=False)
     return tmp_path / "config" / "straufi"
 
 
