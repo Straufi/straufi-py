@@ -58,8 +58,8 @@ class Strategy:
         >>> self.get_df()  # All your instruments, sorted by instrument then timestamp
         >>> self.get_df().groupby("instrument")  # ... for example to work on each instrument
 
-        Index columns: timestamp, instrument
-        Columns: open, high, low, close, volume, plus one column per indicator value (see `straufi.indicators`).
+        Index: timestamp, the open time of each candle (UTC).
+        Columns: instrument, open, high, low, close, volume, plus one column per indicator value.
 
         By default the dataframe is already sorted:
         1. By instrument (alphanumerically with base + quote + broker)
