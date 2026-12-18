@@ -26,12 +26,12 @@ def _get_class_name(directory: str) -> str:
 
 
 def _create_repository(path: Path) -> bool:
-    """Creates a git repository with a first commit of the project. Returns whether it was committed."""
+    """Initialize a git repository and make an initial commit. Returns True if committed."""
     if not git.is_available():
-        ui.warning("git isn't installed, so no repository was created.")
+        ui.warning("git is not installed; skipping repository setup.")
         return False
     if git.is_inside_repository(path):
-        ui.info(f"{path} is already in a git repository: no new one was created, and nothing was committed.")
+        ui.info(f"{path} is already inside a git repository; skipping git init.")
         return False
 
     try:
@@ -42,20 +42,20 @@ def _create_repository(path: Path) -> bool:
     try:
         git.commit_all(path, "Initial commit")
     except git.GitError as e:
-        ui.warning(f"Created a git repository, but could not commit the project. {e}")
+        ui.warning(f"Initialized git repository, but failed to commit: {e}")
         return False
 
-    ui.success("Created a git repository and committed the project")
+    ui.success("Initialized git repository with initial commit")
     return True
 
 
 def _get_cd_target(path: Path) -> str | None:
-    """The path to give to `cd` to go in the project, or None when already in it."""
+    """Return a relative path for `cd`, or None if already in `path`."""
     if path == Path.cwd().resolve():
         return None
     try:
         return os.path.relpath(path)
-    except ValueError:  # On another drive, on Windows
+    except ValueError:  # Different drive on Windows.
         return str(path)
 
 
@@ -70,7 +70,7 @@ def run(
     if path.exists() and (not path.is_dir() or any(path.iterdir())):
         raise StraufiError(f"{path} already exists and is not empty")
 
-    with ui.spinner("Creating the strategy"):
+    with ui.spinner("Creating strategy"):
         strategy = StraufiClient().create_strategy(name or path.name, mode)
 
     variables = {
@@ -93,24 +93,24 @@ def run(
 
     url = f"{get_webapp_url()}/strategies/{strategy['id']}"
     ui.success(f"Created strategy {strategy['displayName']} ({mode}) in {path}")
-    ui.info(f"See it on {url}")
+    ui.info(f"View at {url}")
 
     run = "straufi"
     install_error: environment.SetupError | None = None
     if install:
         manager = environment.detect_manager()
         try:
-            with ui.spinner(f"Installing the dependencies with {manager}"):
+            with ui.spinner(f"Installing dependencies with {manager}"):
                 environment.create(path, manager)
         except environment.SetupError as e:
             install_error = e
             ui.error(str(e))
-            ui.info("The project was created, but you need to install its dependencies yourself.")
+            ui.info("Created the project, but you'll need to install its dependencies manually.")
         else:
-            ui.success("Created the virtual environment in .venv")
+            ui.success("Created virtual environment in .venv")
             run = environment.run_hint(manager)
 
-    # After the installation, so that the lock file is committed too.
+    # Commit after installing so the lockfile is included.
     committed = _create_repository(path) if create_repository else False
 
     output = {"strategy": strategy, "url": url, "path": str(path), "installed": install, "committed": committed}

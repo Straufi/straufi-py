@@ -133,7 +133,7 @@ def invoke(*args, **kwargs):
 
 @pytest.fixture
 def client(monkeypatch):
-    """The API, as a stub: the tests give it their answers, and check what the CLI asked for."""
+    """Stub StraufiClient returning canned responses."""
     stub = create_autospec(StraufiClient, instance=True)
     stub.create_strategy.return_value = strategy()
     stub.get_strategy.return_value = strategy()
@@ -239,7 +239,7 @@ def test_init_does_not_nest_repositories(tmp_path, client):
     project = tmp_path / "moon"
     result = invoke("init", project, "--no-install")
     assert result.exit_code == 0, result.output
-    assert "already in a git repository" in result.output and not (project / ".git").exists()
+    assert "already inside a git repository" in result.output and not (project / ".git").exists()
 
 
 def test_init_warns_when_it_cannot_commit(tmp_path, client, monkeypatch):
@@ -307,7 +307,7 @@ def test_dry_run_warns_about_secrets(project, client):
     result = invoke("build", "-p", project, "--dry-run")
     assert result.exit_code == 0, result.output
     assert "strategy.py" in result.output and "  .env\n" not in result.output
-    assert "private.pem" in result.output and "look like secrets" in result.output
+    assert "private.pem" in result.output and "Potential secret files" in result.output
     client.create_build.assert_not_called()
 
 
@@ -315,7 +315,7 @@ def test_dry_run_refuses_a_project_without_straufi(project):
     pyproject = project / "pyproject.toml"
     pyproject.write_text(pyproject.read_text().replace('"straufi>=', '"straufi-runner>='))
     result = invoke("build", "-p", project, "--dry-run")
-    assert result.exit_code == 1 and "straufi is not in the dependencies" in result.output
+    assert result.exit_code == 1 and "straufi is missing from project dependencies" in result.output
 
 
 def test_build_uploads_the_archive_it_declares(project, client):
@@ -337,7 +337,7 @@ def test_build_reuses_the_build_of_the_same_sources(project, client):
     client.list_builds.return_value = [build(id="old", uploadChecksum=checksum, pythonVersion=python)]
 
     result = invoke("build", "-p", project)
-    assert "Nothing changed since build old" in result.output
+    assert "No changes since build old" in result.output
     client.create_build.assert_not_called()
 
     (project / "strategy.py").write_text((project / "strategy.py").read_text() + "\n# Changed\n")
@@ -377,7 +377,7 @@ def test_without_a_browser_the_page_is_shown(project, browser):
     result = invoke("deploy", "-p", project)
     assert result.exit_code == 0, result.output
     assert (
-        "Open this page in your browser: https://app.straufi.com/strategies/strategy-1/builds/deploy" in result.output
+        "Open this URL in your browser: https://app.straufi.com/strategies/strategy-1/builds/deploy" in result.output
     )
 
 
@@ -404,7 +404,7 @@ def test_status_shows_a_strategy_never_deployed(project, client):
 
 
 def respond(monkeypatch, *responses: httpx.Response | Exception) -> list[httpx.Request]:
-    """Answers the requests at the transport level, so what's tested is what goes over the wire."""
+    """Mock HTTP transport so tests exercise real request serialization."""
     requests = []
     answers = iter(responses)
 
@@ -483,7 +483,7 @@ def test_uploads_send_the_file_and_its_headers(monkeypatch):
 
 def test_a_refused_upload_says_so(monkeypatch):
     respond(monkeypatch, httpx.Response(403, text="<Error/>"))
-    with pytest.raises(api.GatewayError, match="upload failed with HTTP 403"):
+    with pytest.raises(api.GatewayError, match="Upload failed with HTTP 403"):
         api.upload("http://bucket/key", {}, b"archive")
 
 
@@ -563,7 +563,7 @@ def test_backtest_starts_on_the_last_build(project, client):
     assert build_id == "new"
     assert (start.isoformat(), end.isoformat()) == ("2025-01-01T00:00:00+00:00", "2025-07-01T00:00:00+00:00")
     assert budget == {"binance": {"USDT": 10000, "BTC": 0.5}, "kraken": {"EUR": 1000}}
-    assert "Started backtest backtest-1 of build new" in result.output
+    assert "Started backtest backtest-1 on build new" in result.output
     assert "straufi backtest show backtest-1" in result.output
 
 
@@ -575,7 +575,7 @@ def test_backtest_runs_the_build_it_is_given(project, client):
 
     client.get_build.return_value = build(strategyId="strategy-2")
     result = run_backtest(project, "--budget", "binance:USDT=1", "--build", "build-1")
-    assert result.exit_code == 1 and "another strategy" in result.output
+    assert result.exit_code == 1 and "different strategy" in result.output
 
 
 def test_backtest_needs_a_build(project, client):
@@ -587,9 +587,9 @@ def test_backtest_needs_a_build(project, client):
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        (["--start", "2025-01-01", "--budget", "binance:USDT=1"], "missing: --end"),
-        (["--wait"], "missing: --start, --end, --budget"),
-        (["--start", "2025-07-01", "--end", "2025-01-01", "--budget", "binance:USDT=1"], "must end after it starts"),
+        (["--start", "2025-01-01", "--budget", "binance:USDT=1"], "Missing required options: --end"),
+        (["--wait"], "Missing required options: --start, --end, --budget"),
+        (["--start", "2025-07-01", "--end", "2025-01-01", "--budget", "binance:USDT=1"], "--end must be after --start"),
         (["--start", "yesterday", "--end", "2025-01-01", "--budget", "binance:USDT=1"], "Invalid --start"),
         (["--start", "2025-01-01", "--end", "2025-07-01", "--budget", "USDT=1"], "<broker>:<asset>=<amount>"),
         (["--start", "2025-01-01", "--end", "2025-07-01", "--budget", "binance:USDT=-1"], "<asset>=<amount>"),
@@ -682,7 +682,7 @@ def test_backtest_list_of_a_status(project, client):
     assert [c.args[0] for c in client.list_simulations.call_args_list] == ["backtest-1", "backtest-2"]
 
     result = invoke("backtest", "list", "-p", project, "--status", "failed")
-    assert "None of the last 20 backtests of the strategy is failed." in result.output
+    assert "No failed backtests found in the last 20 runs." in result.output
 
 
 def test_backtest_wait_for_several(client):
@@ -723,7 +723,7 @@ def test_ctrl_c_stops_waiting_without_canceling(client, monkeypatch):
     monkeypatch.setattr(backtest_command.time, "sleep", Mock(side_effect=KeyboardInterrupt))
     result = invoke("backtest", "wait", "backtest-1")
     assert result.exit_code == 130
-    assert "the backtests keep running" in result.output
+    assert "Backtests are still running" in result.output
     client.cancel_backtest.assert_not_called()
 
 
@@ -808,7 +808,7 @@ def test_usage(client):
 def test_usage_not_reported_yet(client):
     client.get_usage.return_value = None
     result = invoke("usage")
-    assert result.exit_code == 1 and "doesn't report your usage yet" in result.output
+    assert result.exit_code == 1 and "Usage reporting is not available yet" in result.output
 
 
 def test_usage_of_an_api_without_it(monkeypatch):
@@ -820,7 +820,7 @@ def test_build_refuses_to_upload_without_builds_left(project, client):
     client.get_usage.return_value = {**USAGE, "builds": {"used": 20, "limit": 20, "resetsAt": NOW}}
     result = invoke("build", "-p", project)
     assert result.exit_code == 1
-    assert "You used all your 20 builds of the hour: the next one frees up at" in result.output
+    assert "Hourly build limit reached (20 builds). Next slot opens at" in result.output
     client.create_build.assert_not_called()
 
 
@@ -872,7 +872,7 @@ def test_instruments_of_a_broker(client):
     assert [i["base"] for i in json.loads(result.stdout)["instruments"]] == ["BTC", "ETH"]
 
     result = invoke("instruments", "--broker", "nasdaq")
-    assert "brokers are: binance, kraken" in result.output
+    assert "Available brokers: binance, kraken" in result.output
 
 
 def test_instruments_dont_need_a_login(monkeypatch):

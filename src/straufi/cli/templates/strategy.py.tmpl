@@ -3,29 +3,26 @@ from straufi.indicators import RSI, BollingerBands
 
 
 class $class_name(Strategy):
-    """Mean reversion example strategy
+    """Mean reversion example strategy.
 
-    Buys when the price looks too low, and sells when it looks too high.
-    - Buy: RSI under 30 and close under the lower Bollinger band.
-    - Sell: RSI over 70 and close over the upper Bollinger band.
+    Buys when RSI < 30 and close < lower Bollinger band.
+    Sells when RSI > 70 and close > upper Bollinger band.
     """
 
     @staticmethod
     def config():
         return Config(
             instruments={
-                # "alias": instrument
                 "btc": Instrument("BTC", "USDT", "binance"),
                 "eth": Instrument("ETH", "USDT", "binance"),
             },
             indicators={
-                # "alias": indicator
-                "rsi14": RSI(period=14),  # -> column "rsi14"
-                "bb": BollingerBands(period=20),  # -> columns "bb_upper", "bb_middle" and "bb_lower"
+                "rsi14": RSI(period=14),          # column: rsi14
+                "bb": BollingerBands(period=20),  # columns: bb_upper, bb_middle, bb_lower
             },
-            lookback=24,  # Number of candles of history
-            interval="2h",  # The size of the candles
-            frequency=Every("2h"),  # When the strategy runs (must be a multiple of "interval")
+            lookback=24,
+            interval="2h",
+            frequency=Every("2h"),
         )
 
     def run(self) -> None:
@@ -33,22 +30,16 @@ class $class_name(Strategy):
         open_orders = self.get_open_orders()
 
         for alias, instrument in self.instruments():
-            # `alias` is the key of the `instruments` dict in `Config`, `instrument` is the value.
-            # You can use the alias to easily access dataframes or other data easily. Like here:
             df = self.get_df(alias)
             last = df.iloc[-1]
 
             broker_budget = budgets.get(instrument.broker, {})
-
-            # quote_available: how much USDT we can spend
             quote_available = broker_budget.get(instrument.quote, 0.0)
-            # base_owned: how much BTC we can sell
             base_owned = broker_budget.get(instrument.base, 0.0)
 
             print(f"{instrument} ({alias}): close={last.close} rsi={last.rsi14:.1f} {instrument.quote}={quote_available}")
 
             if any(order.instrument == instrument for order in open_orders):
-                # We already have an open order on this instrument, skip it
                 continue
 
             if last.rsi14 < 30 and last.close < last.bb_lower and quote_available > 0:
@@ -57,7 +48,7 @@ class $class_name(Strategy):
                         instrument=instrument,
                         type=OrderType.MARKET,
                         side=OrderSide.BUY,
-                        quote_volume=quote_available * 0.1,  # Spend 10% of what's available
+                        quote_volume=quote_available * 0.1,
                     )
                 )
             elif last.rsi14 > 70 and last.close > last.bb_upper and base_owned > 0:
@@ -66,6 +57,6 @@ class $class_name(Strategy):
                         instrument=instrument,
                         type=OrderType.MARKET,
                         side=OrderSide.SELL,
-                        volume=base_owned,  # Sell everything we own
+                        volume=base_owned,
                     )
                 )

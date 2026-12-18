@@ -1,4 +1,4 @@
-"""The configuration of a strategy (its instruments, indicators and data)."""
+"""Strategy configuration for instruments, indicators, and historical data."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -14,13 +14,12 @@ from .lib.errors import ValidationError
 RESERVED_COLUMNS = ("timestamp", "instrument", "open", "high", "low", "close", "volume")
 
 MANIFEST_VERSION = 1
-"""The version of the shape of `Config.to_dict()`. Needs to be bumped when making breaking
-changes to the config's shape."""
+"""Schema version for `Config.to_dict()`. Bump on breaking changes."""
 
 
 @dataclass(kw_only=True)
 class Config:
-    """What your strategy needs: the instruments it trades, the indicators it uses and how much history.
+    """Declares the instruments, indicators, and historical data a strategy needs.
 
     >>> Config(
     ...     instruments={"pepe": Instrument("PEPE", "USDT", "binance")},
@@ -32,23 +31,19 @@ class Config:
     """
 
     instruments: Mapping[str, Instrument]
-    """The instruments your strategy needs to trade or needs the data of. This should be a dictionary where the keys
-    are a short alias you give to the instruments to identify them easily in your code."""
+    """Instruments to trade or fetch data for, keyed by a short alias."""
 
     indicators: Mapping[str, Indicator] = field(default_factory=dict)
-    """The indicators computed on each instrument's data. The dictionary keys are a short alias you give to the
-    indicators that will be used for the names of the columns in the resulting DataFrame."""
+    """Indicators to compute on each instrument, keyed by column alias."""
 
     lookback: int
-    """How many candles of history your strategy receives, per instrument. Each candle spans `interval`."""
+    """Number of historical candles provided per instrument."""
 
     interval: timedelta
-    """The size of the candles, like `"15min"`, `"1h"` or `timedelta(hours=4)`: 5, 10, 15, 20 or 30 minutes, or 1,
-    2, 3, 4, 6, 12 or 24 hours."""
+    """Candle size (e.g. `"15min"`, `"1h"`, or `timedelta(hours=4)`)."""
 
     frequency: Frequency
-    """When your strategy runs, like `Every("15min")` or `Every(hours=1)`. It must be a multiple of `interval`. A
-    text like `"15min"` is a shorthand for `Every("15min")`."""
+    """Run schedule (e.g. `Every("15min")` or `"15min"`). Must be a multiple of `interval`."""
 
     if TYPE_CHECKING:
 
@@ -68,8 +63,8 @@ class Config:
         self.frequency = Frequency.parse(self.frequency)
         if isinstance(self.frequency, Every) and timedelta(minutes=self.frequency.minutes) % self.interval:
             raise ValidationError(
-                f"frequency must be a multiple of interval: {self.frequency!r} can't run on"
-                f" {durations.format_minutes(self.interval // timedelta(minutes=1))} candles"
+                f"frequency must be a multiple of interval ({self.frequency!r} cannot run on"
+                f" {durations.format_minutes(self.interval // timedelta(minutes=1))} candles)"
             )
         self.instruments = self._check_instruments(self.instruments)
         self.indicators = self._check_indicators({} if self.indicators is None else self.indicators)
@@ -88,12 +83,12 @@ class Config:
 
             for other_name, other in result.items():
                 if other == instrument:
-                    raise ValidationError(f"{instrument} appears twice: as {other_name!r} and as {name!r}")
+                    raise ValidationError(f"{instrument} is listed twice under {other_name!r} and {name!r}")
 
             result[name] = instrument
 
         if not result:
-            raise ValidationError("instruments can't be empty: your strategy must need data or trade something")
+            raise ValidationError("instruments cannot be empty")
 
         return result
 
@@ -108,8 +103,8 @@ class Config:
             key = checks.text(key, "Indicator name")
             if isinstance(indicator, type) and issubclass(indicator, Indicator):
                 raise ValidationError(
-                    f"indicators[{key!r}] should be instantiated. Did you forget the parentheses?"
-                    f" e.g. {indicator.__name__}(period=14)"
+                    f"indicators[{key!r}] must be an instance, not a class. Did you forget the parentheses?"
+                    f" (e.g. {indicator.__name__}(period=14))"
                 )
 
             if not isinstance(indicator, Indicator):
@@ -119,11 +114,11 @@ class Config:
 
             for column in indicator.columns(key).values():
                 if column in RESERVED_COLUMNS:
-                    raise ValidationError(f"Indicator name {column!r} is reserved: please choose another one")
+                    raise ValidationError(f"Indicator column name {column!r} is reserved; choose another name")
                 if column in column_owners:
                     raise ValidationError(
-                        f"Indicators {column_owners[column]!r} and {key!r} have the same name, they would"
-                        f" both create a column named {column!r}. Please rename one of them"
+                        f"Indicators {column_owners[column]!r} and {key!r} both produce column {column!r};"
+                        " rename one of them"
                     )
                 column_owners[column] = key
 
@@ -132,7 +127,7 @@ class Config:
         return result
 
     def resolve_instrument_alias(self, instrument: "str | Instrument") -> str:
-        """Returns the alias of an instrument, given an Instrument instance."""
+        """Return the alias for an instrument or verify an existing alias."""
         if isinstance(instrument, Instrument):
             for alias, candidate in self.instruments.items():
                 if candidate == instrument:
@@ -144,10 +139,10 @@ class Config:
             return instrument
 
         known = ", ".join(repr(alias) for alias in self.instruments)
-        raise ValidationError(f"Unknown instrument {instrument!r}. Your instruments are: {known}")
+        raise ValidationError(f"Unknown instrument {instrument!r}. Configured instruments: {known}")
 
     def resolve_instrument(self, instrument_alias: "str | Instrument") -> Instrument:
-        """Returns the Instrument matching a given instrument alias."""
+        """Return the `Instrument` for an alias or verify an existing `Instrument`."""
         if isinstance(instrument_alias, Instrument):
             instrument = instrument_alias
             if instrument in self.instruments.values():
@@ -159,14 +154,14 @@ class Config:
             return self.instruments[instrument_alias]
 
         known = ", ".join(repr(alias) for alias in self.instruments)
-        raise ValidationError(f"Unknown instrument {instrument_alias!r}. Your instruments are: {known}")
+        raise ValidationError(f"Unknown instrument {instrument_alias!r}. Configured instruments: {known}")
 
     def indicator_columns(self) -> dict[str, dict[str, str]]:
-        """{indicator key: {output: column name}} for every indicator."""
+        """Map each indicator alias to its output column names."""
         return {key: indicator.columns(key) for key, indicator in self.indicators.items()}
 
     def to_dict(self) -> dict[str, Any]:
-        """The manifest sent to Straufi: what data to prepare for this strategy."""
+        """Serialize this config into the manifest sent to Straufi."""
         return {
             "version": MANIFEST_VERSION,
             "lookback": self.lookback,

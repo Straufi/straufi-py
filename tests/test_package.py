@@ -50,7 +50,7 @@ def test_refuses_symbolic_links(tmp_path):
     project = make_project(tmp_path)
     (tmp_path / "link.py").symlink_to("/etc/hosts")
 
-    with pytest.raises(ProjectError, match=r"link\.py is a symbolic link"):
+    with pytest.raises(ProjectError, match=r"Cannot package symbolic link link\.py"):
         collect_files(project)
 
 
@@ -67,7 +67,7 @@ def test_refuses_too_many_files(tmp_path):
     for index in range(MAX_SOURCE_FILES):
         (tmp_path / f"{index}.py").touch()
 
-    with pytest.raises(ProjectError, match="the maximum is 5000"):
+    with pytest.raises(ProjectError, match="maximum is 5000"):
         collect_files(project)
 
 
@@ -75,7 +75,7 @@ def test_refuses_a_project_too_big_once_compressed(tmp_path):
     project = make_project(tmp_path)
     (tmp_path / "data.bin").write_bytes(os.urandom(21 * 1024 * 1024))
 
-    with pytest.raises(ProjectError, match="once compressed"):
+    with pytest.raises(ProjectError, match="Compressed archive"):
         build_package(project, collect_files(project))
 
 

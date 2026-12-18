@@ -1,6 +1,6 @@
-"""Internal module used by the Straufi runner to run strategies.
+"""Internal runner interface for executing strategies.
 
-It must stay small and backward compatible so it works with all versions of straufi that the user may have.
+Keep this module minimal and backward compatible across straufi versions.
 """
 
 from collections.abc import Sequence
@@ -41,8 +41,7 @@ class RunContext:
     _frames: "dict[Instrument, pd.DataFrame] | None" = field(default=None, init=False, repr=False)
 
     def frame(self, instrument: Instrument) -> "pd.DataFrame":
-        """The rows of one instrument, not copied. They're split in one pass the first time, instead of comparing
-        every row with the instrument at each call."""
+        """Return rows for one instrument without copying, lazily partitioned once."""
         frames = self._frames
         if frames is None:
             groups = self.data.groupby("instrument", sort=False)
@@ -52,7 +51,7 @@ class RunContext:
 
     def __post_init__(self) -> None:
         if not isinstance(self.execution_time, datetime) or self.execution_time.tzinfo is None:
-            raise ValidationError(f"execution_time must be a datetime with a timezone, got {self.execution_time!r}")
+            raise ValidationError(f"execution_time must be timezone-aware, got {self.execution_time!r}")
         self.execution_time = self.execution_time.astimezone(UTC)
 
         try:
@@ -62,7 +61,7 @@ class RunContext:
 
 
 def load_config(strategy: Strategy) -> Config:
-    """Check that a strategy is complete, then return its config."""
+    """Validate that a strategy defines `config()` and `run()`, then return its `Config`."""
     name = type(strategy).__name__
     if type(strategy).run is Strategy.run:
         raise ValidationError(f"{name} must define a run() method")
@@ -82,7 +81,7 @@ def bind(strategy: Strategy, context: RunContext) -> None:
 
 
 def run_strategy(strategy: Strategy, context: RunContext) -> None:
-    """Run a strategy. The results are then in `context.orders` and `context.cancellations`."""
+    """Run one tick of `strategy`, collecting orders and cancellations on `context`."""
     context.orders = []
     context.cancellations = []
     strategy.run()

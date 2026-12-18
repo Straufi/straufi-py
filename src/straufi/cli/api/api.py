@@ -33,7 +33,7 @@ class Tokens:
                 refresh_token_expires_at=datetime.fromisoformat(body["refreshTokenExpiresAt"]),
             )
         except (KeyError, TypeError, ValueError):
-            raise GatewayError("Straufi sent an unexpected response") from None
+            raise GatewayError("Received an unexpected response from Straufi") from None
 
 
 def exchange_cli_code(code: str, code_verifier: str) -> Tokens:
@@ -50,7 +50,7 @@ def sign_out(refresh_token: str) -> None:
 
 @cache
 def _get_http_client() -> httpx.Client:
-    """One client per command, so that polling reuses its connection."""
+    """Reuse a single HTTP client per command so polling shares connections."""
 
     return httpx.Client(headers={"user-agent": f"straufi-cli/{__version__}"}, timeout=TIMEOUT)
 
@@ -82,14 +82,14 @@ def _get_error_message(response: httpx.Response) -> str:
         message = response.json().get("message")
     except (ValueError, AttributeError):
         message = None
-    return message or f"Straufi answered with HTTP {response.status_code}"
+    return message or f"Straufi returned HTTP {response.status_code}"
 
 
 def upload(upload_url: str, headers: dict[str, str], data: bytes) -> None:
-    """PUTs a file to a presigned URL."""
+    """Upload bytes via PUT to a presigned URL."""
     try:
         response = _get_http_client().put(upload_url, headers=headers, content=data)
     except httpx.TransportError as e:
         raise GatewayError(f"Could not upload to Straufi: {e}") from None
     if not response.is_success:
-        raise GatewayError(f"The upload failed with HTTP {response.status_code}", status=response.status_code)
+        raise GatewayError(f"Upload failed with HTTP {response.status_code}", status=response.status_code)

@@ -36,7 +36,7 @@ def config_dir(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def isolated_git(monkeypatch):
-    """Never use the user's git config (signing, hooks...), and always have an identity to commit."""
+    """Isolate git from the user's global config and provide a test commit identity."""
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     for role in ("AUTHOR", "COMMITTER"):
@@ -46,7 +46,7 @@ def isolated_git(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def memory_keyring():
-    """Never touch the real system keyring."""
+    """Use an in-memory keyring instead of the system keyring."""
     previous = keyring.get_keyring()
     backend = MemoryKeyring()
     keyring.set_keyring(backend)

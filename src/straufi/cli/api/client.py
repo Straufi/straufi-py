@@ -25,10 +25,10 @@ class StraufiClient:
     def _request(
         self, method: str, path: str, body: dict[str, Any] | None = None, query: dict[str, Any] | None = None
     ) -> Any:
-        # Asked for on every request because access token lasts only 15 minutes.
+        # Fetch on each request since access tokens expire after 15 minutes.
         token = auth.access_token()
         if token is None:
-            raise StraufiError("You are not logged in: run `straufi login` first.")
+            raise StraufiError("You are not logged in. Run `straufi login` first.")
         try:
             return api.request(method, path, body, query, token)
         except api.GatewayError as e:
@@ -37,12 +37,12 @@ class StraufiClient:
             raise
 
     def _get(self, path: str, what: str) -> Any:
-        """GETs one resource, saying which one when it's not found."""
+        """Fetch a single resource, raising a clear error on 404."""
         try:
             return self._request("GET", path)
         except api.GatewayError as e:
             if e.status == 404:
-                raise StraufiError(f"{what} doesn't exist, or belongs to another account.") from None
+                raise StraufiError(f"{what} was not found or belongs to another account.") from None
             raise
 
     def create_strategy(self, name: str, mode: StrategyMode) -> Strategy:
@@ -101,7 +101,7 @@ class StraufiClient:
         return self._get(f"/v1/backtests/{backtest_id}", f"Backtest {backtest_id}")
 
     def list_backtests(self, strategy_id: str, limit: int = 20) -> list[Backtest]:
-        """The last backtests of the strategy, the most recent first."""
+        """Return recent backtests for a strategy, newest first."""
         query = {"pageSize": limit}
         return self._request("GET", f"/v1/strategies/{strategy_id}/backtests", query=query)["backtests"]
 
@@ -112,7 +112,7 @@ class StraufiClient:
         return self._request("GET", f"/v1/backtests/{backtest_id}/simulations")["simulations"]
 
     def list_simulation_logs(self, simulation_id: str) -> Iterator[ExecutionLog]:
-        """All the logs of a simulation, in order, fetching the pages as they are read."""
+        """Yield all log entries for a simulation in order, paginating lazily."""
         token = None
         while True:
             query = {"pageSize": 1000, "pageToken": token}
@@ -126,5 +126,5 @@ class StraufiClient:
         return self._request("GET", "/v1/usage")
 
     def list_instruments(self) -> list[InstrumentInfo]:
-        """The instruments strategies can trade. Doesn't need a login."""
+        """Return tradeable instruments (public endpoint, no login required)."""
         return api.request("GET", "/v1/instruments")["instruments"]

@@ -1,4 +1,4 @@
-"""Enums of orders and indicators."""
+"""Order and indicator enums."""
 
 from enum import StrEnum
 
@@ -6,7 +6,7 @@ from .lib.errors import ValidationError
 
 
 class _LooseEnum(StrEnum):
-    """An enum that also accepts its members' names as text, in any case: "buy", "Stop-Loss"..."""
+    """StrEnum that accepts case-insensitive names with spaces or hyphens (e.g. "buy", "Stop-Loss")."""
 
     @classmethod
     def _missing_(cls, value: object):
@@ -25,7 +25,7 @@ class _LooseEnum(StrEnum):
 
 
 class OrderType(_LooseEnum):
-    """How an order is executed: at the market price, at a limit price, when a stop price is reached..."""
+    """Order execution type."""
 
     MARKET = "MARKET"
     LIMIT = "LIMIT"
@@ -38,24 +38,23 @@ class OrderType(_LooseEnum):
 
 
 class OrderSide(_LooseEnum):
-    """Whether an order buys or sells the base asset."""
+    """Order side (buy or sell the base asset)."""
 
     BUY = "BUY"
     SELL = "SELL"
 
 
 class OrderTimeInForce(_LooseEnum):
-    """How long an order stays active before it's filled."""
+    """How long an order remains active."""
 
     GTC = "GTC"
-    """Good 'til canceled: the order stays in the order book until it's filled or canceled."""
+    """Good 'til canceled. Stays in the order book until filled or canceled."""
     IOC = "IOC"
-    """Immediate or cancel: the order fills right away, or it expires (EXPIRED status) without waiting in the
-    order book. Not available on LIMIT_MAKER orders."""
+    """Immediate or cancel. Fills immediately or expires without entering the order book."""
 
 
 class OrderStatus(_LooseEnum):
-    """Where an order is in its lifecycle on the broker."""
+    """Order lifecycle status on the broker."""
 
     SUBMITTED = "SUBMITTED"
     NEW = "NEW"
@@ -67,7 +66,7 @@ class OrderStatus(_LooseEnum):
 
 
 class PriceType(_LooseEnum):
-    """Which price of each candle an indicator is computed on."""
+    """Candle price field used to compute an indicator."""
 
     OPEN = "open"
     HIGH = "high"

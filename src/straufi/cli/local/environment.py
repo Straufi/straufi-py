@@ -25,13 +25,12 @@ class Step:
 
 
 def _get_env_vars() -> dict[str, str]:
-    # If straufi runs from an activated virtual environment, Poetry would install into it
-    # instead of creating the project's own, and uv would warn about it.
+    # Strip active venv variables so Poetry and uv create a fresh project environment.
     return {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "CONDA_PREFIX")}
 
 
 def detect_manager() -> str:
-    """Finds the first package manager available (runs --version) in order of preference: uv, poetry, pip."""
+    """Return the first available package manager in order of preference (uv, poetry, pip)."""
     for manager in ("uv", "poetry"):
         if executable := shutil.which(manager):
             try:
@@ -45,7 +44,7 @@ def detect_manager() -> str:
 
 
 def run_hint(manager: str) -> str:
-    """How to run the `straufi` command of the project in the venv."""
+    """Return the shell command prefix to run `straufi` inside the project venv."""
     if manager == "pip":
         activate = r".venv\Scripts\activate" if sys.platform == "win32" else "source .venv/bin/activate"
         return f"{activate} && straufi"
@@ -77,7 +76,7 @@ def _get_steps_for_project(project: Path, manager: str) -> list[Step]:
 
 
 def _prepare_for_poetry(project: Path) -> None:
-    """A strategy isn't an installable package: tell Poetry to only install its dependencies."""
+    """Disable Poetry package mode so it only installs dependencies."""
     path = project / "pyproject.toml"
     document = tomlkit.parse(path.read_text())
     tool = document["tool"]
@@ -88,7 +87,7 @@ def _prepare_for_poetry(project: Path) -> None:
 
 
 def create(project: Path, manager: str) -> None:
-    """Create venv and install the dependencies."""
+    """Create the virtual environment and install project dependencies."""
     project = project.resolve()
     if manager == "poetry":
         _prepare_for_poetry(project)

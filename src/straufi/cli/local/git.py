@@ -14,7 +14,7 @@ def is_available() -> bool:
 
 
 def is_inside_repository(path: Path) -> bool:
-    """Whether the directory is already part of a git work tree, e.g. a monorepo."""
+    """Return True if `path` is already inside a git repository."""
     try:
         result = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=path, capture_output=True, text=True)
     except OSError:

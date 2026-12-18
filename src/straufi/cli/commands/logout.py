@@ -14,6 +14,6 @@ def run():
         ui.success("Logged out.")
         revoked = True
     except api.GatewayError as e:
-        ui.warning(f"could not revoke the login on Straufi: {e}")
+        ui.warning(f"Could not revoke session on Straufi: {e}")
         revoked = False
     ui.result({"wasLoggedIn": True, "revoked": revoked})

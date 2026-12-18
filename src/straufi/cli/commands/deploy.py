@@ -12,7 +12,7 @@ from ._common import get_build, get_next_run, open_webapp, parse_budget
 
 
 def run(path: Path, build_id: str | None, budget: list[str], yes: bool) -> None:
-    """Deploys a build with these options, or opens the page to deploy one when there are none."""
+    """Deploy a build, or open the deploy page in the browser if no options were given."""
     found = project.find_project(path)
     if build_id is None and not budget and not yes:
         open_webapp(found, "builds/deploy")
@@ -20,7 +20,7 @@ def run(path: Path, build_id: str | None, budget: list[str], yes: bool) -> None:
 
     parsed_budget = parse_budget(budget) if budget else None
     client = StraufiClient()
-    with ui.spinner("Looking for the build"):
+    with ui.spinner("Fetching build"):
         strategy = client.get_strategy(found.strategy_id)
         build = get_build(client, found, build_id)
 
@@ -36,6 +36,6 @@ def run(path: Path, build_id: str | None, budget: list[str], yes: bool) -> None:
 
 def _confirm(question: str) -> None:
     if ui.is_json() or not sys.stdin.isatty():
-        raise StraufiError("This strategy trades real money: add --yes to deploy it without being asked.")
+        raise StraufiError("This strategy trades real money. Pass --yes to deploy without confirmation.")
     if not typer.confirm(question):
         raise typer.Exit(1)

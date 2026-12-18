@@ -1,4 +1,4 @@
-"""The `Strategy` base class that every strategy extends."""
+"""Base `Strategy` class for Straufi trading strategies."""
 
 import dataclasses
 from collections import defaultdict
@@ -23,14 +23,11 @@ _MARKET_TYPES = {OrderType.MARKET, OrderType.STOP_LOSS, OrderType.TAKE_PROFIT}
 
 
 def _locked(order: Order) -> tuple[str, float]:
-    """The asset an open order locks, and how much of it is still locked: what's left to buy or sell.
-
-    The same rule as Straufi's when it computes what you can spend.
-    """
+    """Return the asset and remaining amount locked by an open order."""
     if order.side is OrderSide.SELL:
         return order.base, (order.volume or 0) - (order.volume_traded or 0)
 
-    # Market orders lock the quote volume, limit orders their limit price x volume.
+    # Market orders lock quote_volume; limit orders lock limit_price * volume.
     is_market = order.type in _MARKET_TYPES
     spent = (order.quote_volume or 0) if is_market else (order.limit_price or 0) * (order.volume or 0)
     return order.quote, spent - (order.quote_volume_traded or 0)
@@ -43,11 +40,11 @@ def _flatten(items: Iterable[object], method: str) -> Iterable[Order]:
         elif isinstance(item, Iterable) and not isinstance(item, str | bytes | dict):
             yield from _flatten(item, method)
         else:
-            raise ValidationError(f"{method}() expects Order(...)s, got {item!r}")
+            raise ValidationError(f"{method}() expects Order instances, got {item!r}")
 
 
 def _price(context: "RunContext", asset: str, quote: str, broker: str) -> float | None:
-    """The last close of `asset` in `quote`, from an instrument that trades them, on `broker` if one does."""
+    """Return the latest close of `asset` in `quote`, preferring an instrument on `broker`."""
     candidates = sorted(
         (
             instrument
@@ -66,40 +63,34 @@ def _price(context: "RunContext", asset: str, quote: str, broker: str) -> float 
 
 
 class Strategy:
-    """Base class of every Straufi strategy.
+    """Base class for Straufi trading strategies.
 
-    Subclass it and define two methods:
-    - `config()` returns a `straufi.Config`: the instruments and indicators you need
-    - `run(self)` is called when your strategy is triggered. Use `get_df`, `get_wide`, `get_balances`,
-      `get_holdings`, `get_equity` and `get_open_orders` to look at the market and your account, and
-      `place_order`, `cancel_order` and `cancel_all` to trade.
+    Subclass `Strategy` and implement:
+    - `config()` (`@staticmethod`) returning a `Config`
+    - `run(self)` reading market/account data and placing or canceling orders
     """
 
     _context: "RunContext | None" = None
 
     @staticmethod
     def config() -> Config:
-        """Returns the instruments, indicators and data your strategy needs. Must be a `@staticmethod`."""
-        raise NotImplementedError("Your strategy must define a @staticmethod config() method")
+        """Return the `Config` for this strategy. Must be a `@staticmethod`."""
+        raise NotImplementedError("Strategy must define a @staticmethod config() method")
 
     def run(self) -> None:
-        """Called each time your strategy is triggered, at the `frequency` of its `Config`."""
-        raise NotImplementedError("Your strategy must define a run() method")
+        """Execute one tick of the strategy."""
+        raise NotImplementedError("Strategy must define a run() method")
 
     def get_df(self, instrument_or_alias: str | Instrument | None = None) -> "pd.DataFrame":
-        """Returns a DataFrame of candles and indicators with all your instruments or the one you specify.
+        """Return a DataFrame of OHLCV candles and indicators for one or all instruments.
 
-        >>> self.get_df("pepe")  # One of your instruments, by its alias
-        >>> self.get_df(Instrument("DOGE", "USDT", "binance"))  # The same, by its Instrument
-        >>> self.get_df()  # All your instruments, sorted by instrument then timestamp
-        >>> self.get_df().groupby("instrument")  # ... for example to work on each instrument
+        >>> self.get_df("pepe")
+        >>> self.get_df(Instrument("DOGE", "USDT", "binance"))
+        >>> self.get_df()
 
-        Index: timestamp, the open time of each candle (UTC).
-        Columns: instrument, open, high, low, close, volume, plus one column per indicator value.
-
-        By default the dataframe is already sorted:
-        1. By instrument (alphanumerically with base + quote + broker)
-        2. By timestamp (oldest to newest)
+        Indexed by candle open time (`timestamp`, UTC) with columns `instrument`, `open`, `high`,
+        `low`, `close`, `volume`, and one column per indicator output. Sorted by instrument, then
+        timestamp ascending.
         """
         context = self._require_context("get_df")
         if instrument_or_alias is None:
@@ -109,37 +100,33 @@ class Strategy:
         return context.frame(instrument).copy()
 
     def get_wide(self, column: str = "close") -> "pd.DataFrame":
-        """One column of all your instruments side by side: indexed by timestamp, with one column per instrument
-        alias. Handy to compare instruments, or to compute on all of them at once.
+        """Return a single column across all instruments, indexed by timestamp with one column per alias.
 
-        >>> self.get_wide("close")  # Columns "btc", "eth"... with the close prices
-        >>> self.get_wide("close").pct_change().iloc[-1]  # The last return of every instrument
-        >>> self.get_wide("rsi14").iloc[-1].idxmin()  # The alias of the most oversold instrument
+        >>> self.get_wide("close")
+        >>> self.get_wide("close").pct_change().iloc[-1]
+        >>> self.get_wide("rsi14").iloc[-1].idxmin()
         """
         import pandas as pd
 
         context = self._require_context("get_wide")
         if column == "instrument" or column not in context.data.columns:
             known = ", ".join(repr(name) for name in context.data.columns if name != "instrument")
-            raise ValidationError(f"get_wide() got an unknown column {column!r}. The columns are: {known}")
+            raise ValidationError(f"Unknown column {column!r} in get_wide(). Available columns: {known}")
         series = {alias: context.frame(instrument)[column] for alias, instrument in context.config.instruments.items()}
         return pd.DataFrame(series)
 
     def now(self) -> datetime:
-        """The time this run was triggered, in UTC. In a backtest, the simulated time.
+        """Return the current execution timestamp in UTC (simulated time during backtests).
 
-        Your data ends with the last candle closed at that time. Prefer it over `datetime.now()`, so that your
-        strategy behaves the same in backtests and live.
+        Use this instead of `datetime.now()` so backtests match live runs.
         """
         return self._require_context("now").execution_time
 
     def get_budget(self) -> dict[str, dict[str, float]]:
-        """How much of each asset you have, by broker then by symbol.
+        """Return free balances by broker and symbol for brokers in your Config.
 
-        It only includes the brokers of the instruments in your Config.
-
-        >>> self.get_budget()  # {"binance": {"USDT": 100.0, "PEPE": 5000.0}, "coinbase": {"BTC": 0.5}}
-        >>> self.get_budget()["binance"].get("USDT", 0)  # How much USDT you can spend on Binance
+        >>> self.get_budget()  # {"binance": {"USDT": 100.0, "PEPE": 5000.0}}
+        >>> self.get_budget()["binance"].get("USDT", 0)
         """
         context = self._require_context("get_budget")
         brokers = {instrument.broker for instrument in context.config.instruments.values()}
@@ -152,13 +139,10 @@ class Strategy:
         return dict(result)
 
     def get_balances(self) -> dict[str, dict[str, Balance]]:
-        """How much of each asset you have, by broker then by symbol: `free` to spend (what `get_budget()` gives),
-        `locked` in your open orders until they fill or are canceled, and their `total`.
-
-        It only includes the brokers of the instruments in your Config.
+        """Return `Balance(free, locked, total)` by broker and symbol for brokers in your Config.
 
         >>> self.get_balances()["binance"]["USDT"]  # Balance(free=100.0, locked=50.0, total=150.0)
-        >>> self.get_balances()["binance"]["PEPE"].total  # How much PEPE you own, even the part in a sell order
+        >>> self.get_balances()["binance"]["PEPE"].total
         """
         context = self._require_context("get_balances")
         free = self.get_budget()
@@ -177,8 +161,7 @@ class Strategy:
         }
 
     def get_holdings(self) -> dict[str, dict[str, float]]:
-        """Everything you own, by broker then by symbol: the `total` of `get_balances()`, what you can spend plus what
-        your open orders lock. Assets you have none of are left out.
+        """Return total holdings (free + locked in open orders) by broker and symbol, omitting zero balances.
 
         >>> self.get_holdings()  # {"binance": {"USDT": 150.0, "PEPE": 5000.0}}
         """
@@ -188,14 +171,12 @@ class Strategy:
         }
 
     def get_equity(self, quote: str, broker: str | None = None) -> float:
-        """What everything you own (`get_holdings()`) is worth in `quote`, at the last close of your instruments.
+        """Return total value of your holdings in `quote` using the latest close prices.
 
-        >>> self.get_equity("USDT")  # On all your brokers
-        >>> self.get_equity("USDT", broker="binance")  # Only on Binance
+        >>> self.get_equity("USDT")
+        >>> self.get_equity("USDT", broker="binance")
 
-        Each asset is priced with an instrument of your Config that trades it against `quote` (either way round),
-        on the same broker when there is one. Raises `ValidationError` for an asset that none of them prices: add an
-        instrument for it to your Config.
+        Raises `ValidationError` if any held asset has no matching instrument against `quote` in your Config.
         """
         context = self._require_context("get_equity")
         quote = quote.upper()
@@ -209,72 +190,64 @@ class Strategy:
                 price = 1.0 if asset == quote else _price(context, asset, quote, holding_broker)
                 if price is None:
                     raise ValidationError(
-                        f"get_equity() can't price {asset} in {quote}: no instrument of your Config trades {asset} "
-                        f"against {quote}. Add one, e.g. Instrument({asset!r}, {quote!r}, {holding_broker!r})"
+                        f"Cannot price {asset} in {quote} because no configured instrument trades that pair. "
+                        f"Add Instrument({asset!r}, {quote!r}, {holding_broker!r}) to your Config."
                     )
                 total += amount * price
         return total
 
     def get_open_orders(self) -> list[Order]:
-        """Your open orders: submitted, waiting in the order book, or partially filled.
-
-        >>> self.get_open_orders()  # All of them
-        >>> [order for order in self.get_open_orders() if order.instrument == instrument]  # Those of an instrument
-
-        To know what you own, use `get_holdings()` (or `get_budget()` for what you can spend).
-        """
+        """Return currently open orders (submitted, in the order book, or partially filled)."""
         context = self._require_context("get_open_orders")
         return list(context.positions)
 
     def place_order(self, *orders: Orders) -> list[Order]:
-        """Place one or more orders. Returns the orders placed."""
+        """Submit one or more orders and return the placed copies."""
         context = self._require_context("place_order")
 
         flat = list(_flatten(orders, "place_order"))
         if not flat:
-            raise ValidationError("place_order() needs at least one Order")
+            raise ValidationError("place_order() requires at least one Order")
 
         placed = []
         for order in flat:
             if not order.is_new:
                 raise ValidationError(
-                    f"This order already exists (status {order.status}). Create a new one, or use cancel_order()"
+                    f"Order already exists (status {order.status}). Create a new Order or call cancel_order()."
                 )
 
             if order.instrument not in context.config.instruments.values():
-                raise ValidationError(f"Cannot place an order on {order.instrument}: it is not in your Config")
+                raise ValidationError(f"Cannot place order on {order.instrument} because it is not in your Config")
 
-            # Copy instead of modifying the user's object so they can reuse it.
+            # Copy so callers can safely reuse their Order object.
             placed.append(dataclasses.replace(order))
 
         context.orders.extend(placed)
         return placed
 
     def cancel_order(self, *orders: Orders) -> list[Order]:
-        """Cancel one or more of your open orders, as returned by `get_open_orders()`. Returns the orders to cancel.
+        """Cancel one or more open orders returned by `get_open_orders()`.
 
         >>> for order in self.get_open_orders():
         ...     if order.side == OrderSide.BUY:
         ...         self.cancel_order(order)
 
-        Canceling the same order twice is harmless. Like `place_order`, it accepts several orders or lists.
+        Duplicate cancellations are ignored.
         """
         context = self._require_context("cancel_order")
 
         flat = list(_flatten(orders, "cancel_order"))
         if not flat:
-            raise ValidationError("cancel_order() needs at least one Order")
+            raise ValidationError("cancel_order() requires at least one Order")
 
         open_ids = {position.id for position in context.positions if position.id is not None}
         canceled_ids = {order.id for order in context.cancellations}
         canceled = []
         for order in flat:
             if order.is_new:
-                raise ValidationError(
-                    "This order was never placed, so it can't be canceled. Only orders from get_open_orders() can be"
-                )
+                raise ValidationError("Cannot cancel a new order. Pass orders from get_open_orders().")
             if order.id not in open_ids:
-                raise ValidationError(f"{order} is not one of your open orders (see get_open_orders())")
+                raise ValidationError(f"{order} is not an open order")
             if order.id in canceled_ids:
                 continue
 
@@ -285,10 +258,10 @@ class Strategy:
         return canceled
 
     def cancel_all(self, instrument_or_alias: str | Instrument | None = None) -> list[Order]:
-        """Cancel all your open orders, or those of one instrument. Returns the orders to cancel.
+        """Cancel all open orders, or only those for a specific instrument.
 
-        >>> self.cancel_all()  # Every open order
-        >>> self.cancel_all("btc")  # Those of one instrument, by its alias or its Instrument
+        >>> self.cancel_all()
+        >>> self.cancel_all("btc")
         """
         context = self._require_context("cancel_all")
         orders = list(context.positions)
@@ -298,7 +271,7 @@ class Strategy:
         return self.cancel_order(orders) if orders else []
 
     def instruments(self) -> Iterator[tuple[str, Instrument]]:
-        """Iterate over the instruments in your Config.
+        """Yield `(alias, Instrument)` pairs from your Config.
 
         >>> for alias, instrument in self.instruments():
         ...     print(alias, instrument)
@@ -308,5 +281,5 @@ class Strategy:
 
     def _require_context(self, method: str) -> "RunContext":
         if self._context is None:
-            raise NotRunningError(f"{method}() only works while your strategy is running on Straufi")
+            raise NotRunningError(f"{method}() can only be called while the strategy is running")
         return self._context

@@ -26,8 +26,7 @@ def invoke(*args):
 
 
 class FakeGateway(ThreadingHTTPServer):
-    """The gateway's auth endpoints, with Passport's rules: one-time codes checked against their PKCE challenge, and
-    refresh tokens valid once."""
+    """Local mock of auth endpoints enforcing PKCE codes and single-use refresh tokens."""
 
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), _GatewayHandler)
@@ -106,7 +105,7 @@ class _GatewayHandler(BaseHTTPRequestHandler):
 
 
 class FakeBrowser:
-    """Plays the webapp's /cli/authorize page: does each of `actions`, by visiting the CLI's callback."""
+    """Simulates `/cli/authorize` by sending callback requests to the CLI server."""
 
     def __init__(self, gateway: FakeGateway) -> None:
         self.gateway = gateway
@@ -138,7 +137,7 @@ class FakeBrowser:
         return True
 
     def visited(self) -> list[tuple[int, str]]:
-        """The pages the CLI answered, once all of them arrived."""
+        """Wait for all callback requests to finish and return their responses."""
         for thread in self.threads:
             thread.join(timeout=10)
         return self.pages
@@ -220,7 +219,7 @@ def test_login_without_keyring_uses_a_private_file(gateway, browser, config_dir)
 
     result = invoke("login")
     assert result.exit_code == 0, result.output
-    assert "no system keyring found" in result.output
+    assert "No system keyring found" in result.output
 
     path = config_dir / "credentials.json"
     assert path.stat().st_mode & 0o777 == 0o600
@@ -244,7 +243,7 @@ def test_login_ignores_callbacks_from_other_attempts(gateway, browser):
 @pytest.mark.parametrize(
     ("action", "message", "page"),
     [
-        ("deny", "You denied the login", "was not authorized"),
+        ("deny", "Login denied", "was not authorized"),
         ("unknown_code", "Login failed: Invalid code.", "Invalid code."),
     ],
 )

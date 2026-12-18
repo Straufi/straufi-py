@@ -12,7 +12,7 @@ DURATION_REGEX = re.compile(r"(?P<amount>\d+)\s*(?:(?P<hours>h|hr|hrs|hour|hours
 
 
 def to_minutes(value: object, field: str) -> int:
-    """A text like "15min" or "1h", or a timedelta, in minutes."""
+    """Parse a duration string (e.g. "15min", "1h") or timedelta into minutes."""
     if isinstance(value, timedelta):
         minutes, rest = divmod(value, timedelta(minutes=1))
         if rest or minutes not in ALLOWED_MINUTES:
@@ -20,18 +20,18 @@ def to_minutes(value: object, field: str) -> int:
         return minutes
 
     if not isinstance(value, str):
-        raise ValidationError(f'{field} must be a text like "15min" or "1h", or a timedelta, got {value!r}')
+        raise ValidationError(f'{field} must be a duration string (e.g. "15min", "1h") or timedelta, got {value!r}')
 
     match = DURATION_REGEX.fullmatch(value.strip().lower())
     if match is None:
-        raise ValidationError(f'{field} must be like "15min" or "1h", got {value!r}')
+        raise ValidationError(f'{field} must be a duration like "15min" or "1h", got {value!r}')
 
     amount = int(match["amount"])
     return from_parts(amount, 0, field) if match["hours"] else from_parts(0, amount, field)
 
 
 def from_parts(hours: int, minutes: int, field: str) -> int:
-    """Either a number of hours or a number of minutes, in minutes."""
+    """Convert either hours or minutes (not both) into total minutes."""
     if hours and minutes:
         raise ValidationError(f"{field} takes hours or minutes, not both")
     if hours in HOURS:

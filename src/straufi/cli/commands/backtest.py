@@ -23,7 +23,7 @@ def run(
     build_id: str | None,
     wait: bool,
 ) -> None:
-    """Starts a backtest with these options, or opens the page to start one when there are none."""
+    """Start a backtest, or open the backtest page in the browser if no options were given."""
     found = project.find_project(path)
     if start is None and end is None and not budget and build_id is None and not wait:
         open_webapp(found, "backtests/new")
@@ -32,25 +32,25 @@ def run(
     missing = [option for option, value in (("--start", start), ("--end", end), ("--budget", budget)) if not value]
     if missing or start is None or end is None:
         raise StraufiError(
-            f"Give --start, --end and --budget to run a backtest from here (missing: {', '.join(missing)}). "
-            "Without any option, `straufi backtest` opens the page to start one in your browser."
+            f"Missing required options: {', '.join(missing)}. "
+            "Pass --start, --end, and --budget, or run `straufi backtest` with no options to open the web page."
         )
     start_date, end_date = parse_date(start, "--start"), parse_date(end, "--end")
     if start_date >= end_date:
-        raise StraufiError("The backtest must end after it starts: --end must be after --start.")
+        raise StraufiError("--end must be after --start.")
     parsed_budget = parse_budget(budget)
 
     client = StraufiClient()
-    with ui.spinner("Starting the backtest"):
+    with ui.spinner("Starting backtest"):
         build = get_build(client, found, build_id)
         backtest = client.create_backtest(build["id"], start_date, end_date, parsed_budget)
     ui.success(
-        f"Started backtest {backtest['id']} of build {build['id']}, "
-        f"from {ui.format_time(backtest['startDate'])} to {ui.format_time(backtest['endDate'])}"
+        f"Started backtest {backtest['id']} on build {build['id']} "
+        f"({ui.format_time(backtest['startDate'])} to {ui.format_time(backtest['endDate'])})"
     )
 
     if not wait:
-        ui.info(f"See it on {_webapp_url(backtest)}, or with `straufi backtest show {backtest['id']}`")
+        ui.info(f"View at {_webapp_url(backtest)} or run `straufi backtest show {backtest['id']}`")
         ui.result(_result(backtest, client.list_simulations(backtest["id"])))
         return
 
@@ -73,7 +73,7 @@ def _wait(client: StraufiClient, backtest: Backtest) -> tuple[Backtest, list[Sim
 
 
 def _wait_for(client: StraufiClient, backtest_ids: list[str]) -> dict[str, list[Simulation]]:
-    """Polls the backtests until they are all finished, and returns their simulations. Ctrl+C raises."""
+    """Poll backtests until all finish and return their simulations."""
     started = time.monotonic()
     results: dict[str, list[Simulation]] = {}
     pending = list(backtest_ids)
@@ -100,13 +100,13 @@ def _wait_for(client: StraufiClient, backtest_ids: list[str]) -> dict[str, list[
 
 
 def wait(backtest_ids: list[str], summary: bool) -> None:
-    """Waits until the backtests are finished, then shows them. Fails if one of them didn't complete."""
+    """Wait for backtests to finish and show their results. Exits non-zero if any failed."""
     client = StraufiClient()
 
     try:
         results = _wait_for(client, backtest_ids)
     except KeyboardInterrupt:
-        ui.warning("Stopped waiting: the backtests keep running. Cancel one with `straufi backtest cancel <id>`.")
+        ui.warning("Stopped waiting. Backtests are still running; use `straufi backtest cancel <id>` to stop one.")
         raise typer.Exit(130) from None
 
     shown, failed = [], []
@@ -127,14 +127,14 @@ def wait(backtest_ids: list[str], summary: bool) -> None:
 
 
 def list_backtests(path: Path, limit: int, status: SimulationStatus | None = None) -> None:
-    """The last backtests of the strategy, only those with `status` when it's given."""
+    """List recent backtests for the strategy, optionally filtered by status."""
     found = project.find_project(path)
     client = StraufiClient()
     backtests = client.list_backtests(found.strategy_id, limit)
 
     statuses: dict[str, SimulationStatus] = {}
     if status is not None:
-        # Only the simulations say the status: ask for those of the backtests that can have it.
+        # Status lives on simulations, so only fetch simulations for backtests that match finished state.
         for backtest in backtests:
             if ("finishedAt" in backtest) == status.is_finished:
                 statuses[backtest["id"]] = get_status(client.list_simulations(backtest["id"]))
@@ -142,9 +142,9 @@ def list_backtests(path: Path, limit: int, status: SimulationStatus | None = Non
 
     if not backtests:
         if status is None:
-            ui.info("The strategy has no backtest yet: start one with `straufi backtest`.")
+            ui.info("No backtests found. Run `straufi backtest` to start one.")
         else:
-            ui.info(f"None of the last {limit} backtests of the strategy is {status}.")
+            ui.info(f"No {status} backtests found in the last {limit} runs.")
     else:
         ui.table(
             ["Backtest", "Period", "Finished", *(["Status"] if status else [])],
@@ -170,13 +170,13 @@ def show(backtest_id: str, summary: bool = False) -> None:
 
 
 def logs(backtest_id: str, sources: Collection[str]) -> None:
-    """Prints the logs of each simulation of the backtest, at the simulated time they were written."""
+    """Print simulation logs for a backtest using simulated timestamps."""
     client = StraufiClient()
     simulations = sorted(client.list_simulations(backtest_id), key=lambda simulation: simulation["createdAt"])
     shown: list[dict[str, Any]] = []
     for simulation in simulations:
         if len(simulations) > 1:
-            ui.info(f"Simulation {simulation['id']}, with {ui.format_budget(simulation['budget'])}:")
+            ui.info(f"Simulation {simulation['id']} ({ui.format_budget(simulation['budget'])}):")
         for log in client.list_simulation_logs(simulation["id"]):
             if sources and log["source"] not in sources:
                 continue
@@ -184,7 +184,7 @@ def logs(backtest_id: str, sources: Collection[str]) -> None:
             shown.append({"simulationId": simulation["id"], **log})
 
     if not shown:
-        ui.info("The backtest has no logs" + (f" on {', '.join(sources)}." if sources else "."))
+        ui.info("No logs found" + (f" for {', '.join(sources)}." if sources else "."))
     ui.result({"logs": shown})
 
 
@@ -197,7 +197,7 @@ def cancel(backtest_id: str) -> None:
 
 
 def get_status(simulations: list[Simulation]) -> SimulationStatus:
-    """The status of a backtest, from its simulations: the worst one once they're all finished."""
+    """Derive an aggregate status across simulations, preferring active or error states."""
     statuses = {simulation["status"] for simulation in simulations}
     for status in (SimulationStatus.RUNNING, SimulationStatus.CREATED):
         if status in statuses:
@@ -224,7 +224,7 @@ def _failure(simulations: list[Simulation]) -> str:
 
 
 _SERIES = ("portfolioValue", "buyAndHold", "pnl", "fees")
-"""The time series of the metrics: the portfolio value alone is a point per tick, megabytes on long backtests."""
+"""Large per-tick metric series omitted in --summary output."""
 
 
 def _result(backtest: Backtest, simulations: list[Simulation], summary: bool = False) -> dict[str, Any]:
@@ -234,7 +234,7 @@ def _result(backtest: Backtest, simulations: list[Simulation], summary: bool = F
 
 
 def _summarize(simulation: Simulation) -> Any:
-    """The simulation without the time series of its metrics, replaced by their figures."""
+    """Replace raw metric time series with summary figures."""
     if not (metrics := simulation.get("metrics")):
         return simulation
     values = [point["values"]["value"] for point in metrics["portfolioValue"]]
@@ -258,7 +258,7 @@ def _day(value: str) -> str:
 
 
 def _percent(fraction: float | None) -> str:
-    """In scientific notation past 1,000,000%, as the CAGR of a short backtest can be."""
+    """Format a fraction as a percentage, switching to scientific notation past 1,000,000%."""
     if fraction is None:
         return "-"
     return f"{fraction:+.2%}" if abs(fraction) < 1e4 else f"{fraction * 100:+.2e}%"
@@ -277,7 +277,7 @@ def _duration(ms: float) -> str:
 
 
 def _metrics(metrics: Metrics) -> dict[str, str]:
-    """The figures of the webapp's backtest page."""
+    """Format summary metrics for display."""
     trades = [trade["values"]["value"] for trade in metrics["pnl"]]
     wins = sum(1 for pnl in trades if pnl > 0)
     rows = {}

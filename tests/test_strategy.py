@@ -77,9 +77,9 @@ def test_get_df():
     assert last_closes.to_dict() == {BTC: 2.0, DOGE: 20.0, PEPE: 200.0}
     assert list(everything.sort_values("instrument")["instrument"].unique()) == [BTC, DOGE, PEPE]
 
-    pepe["close"] = 0  # Copies: changing them doesn't change the data
+    pepe["close"] = 0  # Returned DataFrame is a copy.
     assert strategy.get_df("pepe")["close"].tolist() == [100.0, 200.0]
-    with pytest.raises(ValidationError, match=r"Unknown instrument 'eth'\. Your instruments are: 'pepe'"):
+    with pytest.raises(ValidationError, match=r"Unknown instrument 'eth'\. Configured instruments: 'pepe'"):
         strategy.get_df("eth")
 
 
@@ -94,7 +94,7 @@ def test_get_holdings_adds_what_open_orders_lock():
     strategy = Sample()
     context = make_context(strategy)
     context.positions = [
-        # Buys lock the quote asset: limit price x volume, minus what's already spent
+        # Buys lock quote asset (limit price * volume minus already spent).
         position("p1", PEPE, volume_traded=0.5, quote_volume_traded=0.5),
         Order(id="p2", instrument=DOGE, type="LIMIT", side="BUY", volume=4, limit_price=2.5, status="NEW"),
         Order(id="p3", instrument=DOGE, type="MARKET", side="BUY", quote_volume=7, status="SUBMITTED"),
@@ -138,7 +138,7 @@ def test_get_equity():
     assert strategy.get_equity("PEPE", broker="binance") == 1e6 + 101 / 200  # Priced the other way round
     assert strategy.get_equity("EUR", broker="kraken") == 6
     assert strategy.get_equity("USDT", broker="coinbase") == 0
-    with pytest.raises(ValidationError, match=r"can't price EUR in USDT.*Instrument\('EUR', 'USDT', 'kraken'\)"):
+    with pytest.raises(ValidationError, match=r"Cannot price EUR in USDT.*Instrument\('EUR', 'USDT', 'kraken'\)"):
         strategy.get_equity("USDT")
 
 
@@ -158,7 +158,7 @@ def test_get_wide():
     assert list(wide.columns) == ["pepe", "doge", "btc"]
     assert wide["pepe"].tolist() == [100.0, 200.0] and wide["btc"].tolist() == [1.0, 2.0]
     assert wide.index.name == "timestamp"
-    with pytest.raises(ValidationError, match=r"unknown column 'rsi'\. The columns are: 'close'"):
+    with pytest.raises(ValidationError, match=r"Unknown column 'rsi' in get_wide\(\)\. Available columns: 'close'"):
         strategy.get_wide("rsi")
 
 
@@ -212,9 +212,9 @@ def test_cancel_order():
 
     with pytest.raises(ValidationError, match="at least one"):
         strategy.cancel_order()
-    with pytest.raises(ValidationError, match="never placed"):
+    with pytest.raises(ValidationError, match="Cannot cancel a new order"):
         strategy.cancel_order(Order(instrument=PEPE, type="MARKET", side="BUY", volume=1))
-    with pytest.raises(ValidationError, match="not one of your open orders"):
+    with pytest.raises(ValidationError, match="not an open order"):
         strategy.cancel_order(position("unknown", PEPE))
     with pytest.raises(ValidationError, match="cancel_order\\(\\) expects Order"):
         strategy.cancel_order("p1")  # pyright: ignore[reportArgumentType]

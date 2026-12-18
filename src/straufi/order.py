@@ -1,4 +1,4 @@
-"""Orders your strategy places and reads back."""
+"""Order representation and validation."""
 
 from dataclasses import dataclass, fields
 from datetime import datetime
@@ -36,18 +36,18 @@ _DATETIME_FIELDS = ("submitted_at", "new_at", "triggered_at", "last_partially_fi
 class Order:
     """An order to buy or sell an instrument.
 
-    Create one and pass it to `self.place_order(...)`:
+    Pass a new `Order` to `self.place_order(...)`:
 
     >>> Order(
     ...     instrument=Instrument("BTC", "USDT", "binance"),
     ...     type=OrderType.LIMIT,
     ...     side=OrderSide.BUY,
-    ...     volume=100,  # ! For Market Buy, use `quote_volume` instead
+    ...     volume=100,
     ...     limit_price=0.25,
     ... )
 
-    `volume` is an amount of the base asset (e.g. 100 PEPE). Market orders can use
-    `quote_volume` instead, an amount of the quote asset (e.g. spend 50 USDT).
+    `volume` is in the base asset (e.g. 100 PEPE). Market orders can use `quote_volume` instead
+    (e.g. spend 50 USDT).
     """
 
     instrument: Instrument
@@ -62,7 +62,7 @@ class Order:
     trigger_price: float | None = None
     trailing_delta: float | None = None
 
-    # Set by Straufi on existing orders (positions). Leave these empty on new orders.
+    # Populated by Straufi for existing broker orders. Leave empty on new orders.
     id: str | None = None
     order_id: str | None = None
     status: OrderStatus | None = None
@@ -75,7 +75,7 @@ class Order:
     last_partially_filled_at: datetime | None = None
 
     if TYPE_CHECKING:
-        # The constructor also accepts enums as text ("buy"), dates as ISO 8601 text and any kind of number.
+        # Also accepts string enums ("buy"), ISO 8601 date strings, and numeric types.
         def __init__(
             self,
             *,
@@ -104,8 +104,8 @@ class Order:
     def __post_init__(self) -> None:
         if not isinstance(self.instrument, Instrument):
             raise ValidationError(
-                f"Order instrument must be an Instrument(...), got {self.instrument!r}. "
-                "Use the ones of your Config, e.g. from self.instruments()"
+                f"Order instrument must be an Instrument, got {self.instrument!r}. "
+                "Use an instrument from your Config or self.instruments()."
             )
         self.type = OrderType.parse(self.type, "Order type")
         self.side = OrderSide.parse(self.side, "Order side")
@@ -130,7 +130,7 @@ class Order:
 
     @property
     def is_new(self) -> bool:
-        """True for an order you are creating, False for an order that already exists at the broker."""
+        """True for a new order not yet sent to the broker."""
         return self.status is None
 
     @property
@@ -146,70 +146,67 @@ class Order:
         return self.instrument.broker
 
     def validate(self) -> None:
-        """Check that this order makes sense before sending it. Raises `ValidationError` if not."""
+        """Validate this order before submission. Raises `ValidationError` if invalid."""
 
         def _fail_validation(message: str) -> None:
-            raise ValidationError(f"Invalid {self.type.name} order: {message}")
+            raise ValidationError(f"Invalid {self.type.name} order ({message})")
 
         def _forbid_setter(*names: str, reason: str) -> None:
             for name in names:
                 if getattr(self, name) is not None:
-                    _fail_validation(f"{name} can't be set ({reason}).")
+                    _fail_validation(f"{name} cannot be set; {reason}")
 
         volume, limit_price, display_volume = self.volume, self.limit_price, self.display_volume
 
-        # How much to trade.
+        # Order size
         if volume is not None and volume <= 0:
-            _fail_validation(f"volume must be greater than 0, got {volume}.")
+            _fail_validation(f"volume must be greater than 0, got {volume}")
         if self.quote_volume is not None and self.quote_volume <= 0:
-            _fail_validation(f"quote_volume must be greater than 0, got {self.quote_volume}.")
+            _fail_validation(f"quote_volume must be greater than 0, got {self.quote_volume}")
         if self.type is OrderType.MARKET:
             if (self.volume is None) == (self.quote_volume is None):
-                _fail_validation(
-                    "set either volume (amount of base asset) or quote_volume (amount of quote asset), not both."
-                )
+                _fail_validation("set either volume or quote_volume, not both")
         else:
             if volume is None:
-                _fail_validation("volume is required.")
-            _forbid_setter("quote_volume", reason="only MARKET orders can use quote_volume")
+                _fail_validation("volume is required")
+            _forbid_setter("quote_volume", reason="only MARKET orders support quote_volume")
 
-        # Prices.
+        # Prices
         if self.type in _LIMIT_TYPES:
             if limit_price is None:
-                _fail_validation("limit_price is required.")
+                _fail_validation("limit_price is required")
             elif limit_price <= 0:
-                _fail_validation(f"limit_price must be greater than 0, got {limit_price}.")
+                _fail_validation(f"limit_price must be greater than 0, got {limit_price}")
         else:
-            _forbid_setter("limit_price", reason="use a LIMIT order type to set a limit price")
+            _forbid_setter("limit_price", reason="only limit order types accept limit_price")
 
         if self.type in _TRIGGERED_TYPES:
             if self.trigger_price is None and self.trailing_delta is None:
-                _fail_validation("set a trigger_price, a trailing_delta, or both.")
+                _fail_validation("set trigger_price, trailing_delta, or both")
             if self.trigger_price is not None and self.trigger_price <= 0:
-                _fail_validation(f"trigger_price must be greater than 0, got {self.trigger_price}.")
+                _fail_validation(f"trigger_price must be greater than 0, got {self.trigger_price}")
             if self.trailing_delta is not None and self.trailing_delta <= 0:
-                _fail_validation(f"trailing_delta must be greater than 0, got {self.trailing_delta}.")
+                _fail_validation(f"trailing_delta must be greater than 0, got {self.trailing_delta}")
         else:
             _forbid_setter(
-                "trigger_price", "trailing_delta", reason="only STOP_LOSS and TAKE_PROFIT orders are triggered"
+                "trigger_price", "trailing_delta", reason="only STOP_LOSS and TAKE_PROFIT orders use triggers"
             )
 
         if self.type is OrderType.ICEBERG:
             if display_volume is None:
-                _fail_validation("display_volume is required (the visible part of volume).")
+                _fail_validation("display_volume is required")
             elif volume is not None and not 0 < display_volume < volume:
-                _fail_validation(f"display_volume must be between 0 and volume ({volume}), got {display_volume}.")
+                _fail_validation(f"display_volume must be between 0 and volume ({volume}), got {display_volume}")
         else:
-            _forbid_setter("display_volume", reason="only ICEBERG orders have a display_volume")
+            _forbid_setter("display_volume", reason="only ICEBERG orders support display_volume")
 
         if self.type not in _TIME_IN_FORCE_TYPES:
-            _forbid_setter("time_in_force", reason=f"{self.type.name} orders don't stay in the order book")
+            _forbid_setter("time_in_force", reason=f"{self.type.name} orders do not rest in the order book")
         elif self.type is OrderType.LIMIT_MAKER and self.time_in_force is not OrderTimeInForce.GTC:
-            _fail_validation("time_in_force must be GTC: LIMIT_MAKER orders wait in the order book.")
+            _fail_validation("LIMIT_MAKER orders require time_in_force=GTC")
 
     def to_dict(self) -> dict[str, Any]:
-        """JSON-compatible dict containing every field that has a value.
-        The instrument is flattened into `base`, `quote` and `broker` keys."""
+        """Serialize non-null fields to a JSON-compatible dict with flattened instrument keys."""
         result: dict[str, Any] = {}
         for f in fields(self):
             value = getattr(self, f.name)
@@ -228,20 +225,20 @@ class Order:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Order":
-        """Build an Order from a dict such as the ones produced by `to_dict`. Unknown keys are ignored."""
+        """Build an `Order` from a dict, ignoring unknown keys."""
         if not isinstance(data, dict):
-            raise ValidationError(f"An order must be an object, got {data!r}")
+            raise ValidationError(f"Order data must be a dict, got {data!r}")
 
         known = {f.name for f in fields(cls)}
         values = {k: v for k, v in data.items() if k in known}
-        # The instrument is either flattened (as produced by `to_dict`), or a nested object.
+        # Accept either flattened instrument keys or a nested instrument dict.
         instrument = values.get("instrument", data)
         if isinstance(instrument, dict):
             values["instrument"] = Instrument.from_dict(instrument)
         return cls(**values)
 
     def __repr__(self) -> str:
-        # Only show what's set instead of every nullable field.
+        # Omit unset fields for readability.
         parts = []
         for f in fields(self):
             value = getattr(self, f.name)

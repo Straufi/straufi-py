@@ -1,4 +1,4 @@
-"""Tradeable instruments and the budget available on them."""
+"""Tradeable instruments and account balances."""
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -9,7 +9,7 @@ from .lib import checks
 
 @dataclass(frozen=True, order=True)
 class Instrument:
-    """A tradeable instrument, with a `base` asset priced in a `quote` asset, on a `broker`.
+    """A tradeable pair (`base`/`quote`) on a `broker`.
 
     >>> Instrument("PEPE", "USDT", "binance")
     """
@@ -19,7 +19,7 @@ class Instrument:
     broker: str
 
     def __post_init__(self) -> None:
-        # Put symbols as upper case and brokers lower case.
+        # Normalize symbols to uppercase and broker names to lowercase.
         object.__setattr__(self, "base", checks.text(self.base, "Instrument base").upper())
         object.__setattr__(self, "quote", checks.text(self.quote, "Instrument quote").upper())
         object.__setattr__(self, "broker", checks.text(self.broker, "Instrument broker").lower())
@@ -50,7 +50,7 @@ class Instrument:
 
 @dataclass(frozen=True)
 class Budget:
-    """How much of an asset (`symbol`) is available on a broker."""
+    """Available balance of an asset on a broker."""
 
     broker: str
     symbol: str
@@ -69,7 +69,7 @@ class Budget:
 
 @dataclass(frozen=True)
 class Balance:
-    """How much of an asset you have on a broker: `free` to spend, `locked` in your open orders, and their `total`."""
+    """Asset balance on a broker split into `free`, `locked` (in open orders), and `total`."""
 
     free: float
     locked: float

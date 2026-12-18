@@ -19,7 +19,7 @@ _WAITING = {
 
 
 def _package(found: project.Project) -> package.Package:
-    """Runs the checks of the project and archives it."""
+    """Validate the project and build a reproducible source archive."""
     with ui.spinner(f"Checking {found.entrypoint}"):
         warnings = project.check_project(found)
         loaded = project.load_strategy(found)
@@ -35,12 +35,12 @@ def _package(found: project.Project) -> package.Package:
     ui.success(f"Packaged {len(files)} files ({ui.format_size(len(packaged.data))})")
 
     if secrets := package.secret_files(found, files):
-        ui.warning(f"These files look like secrets: {', '.join(secrets)}. Add them to .gitignore to leave them out.")
+        ui.warning(f"Potential secret files included: {', '.join(secrets)}. Add them to .gitignore to exclude them.")
     return packaged
 
 
 def _find_same_build(client: StraufiClient, found: project.Project, packaged: package.Package) -> Build | None:
-    """A build of the exact same sources, which we don't need to make again."""
+    """Return an existing build matching the current archive checksum and Python version, if any."""
     for build in client.list_builds(found.strategy_id, BuildStatus.AVAILABLE):
         if build.get("uploadChecksum") == packaged.sha256 and build.get("pythonVersion") == project.python_version():
             return build
@@ -70,16 +70,16 @@ def _wait_for_build(client: StraufiClient, current: Build) -> Build:
 
 
 def _check_quota(client: StraufiClient) -> None:
-    """Refuses to upload when the builds of the hour are all used, as Straufi would refuse the build after it."""
+    """Check the hourly build quota before uploading."""
     try:
         quota = client.get_usage()
     except api.GatewayError:
-        return  # Straufi checks it anyway: don't fail the build for it
+        return  # Let Straufi enforce quota if the usage endpoint fails.
     if quota is None or usage.left(builds := quota["builds"]) != 0:
         return
     resets_at = builds.get("resetsAt")
-    frees_up = f": the next one frees up at {ui.format_time(resets_at)}" if resets_at else ""
-    raise StraufiError(f"You used all your {builds.get('limit')} builds of the hour{frees_up}.")
+    frees_up = f". Next slot opens at {ui.format_time(resets_at)}" if resets_at else ""
+    raise StraufiError(f"Hourly build limit reached ({builds.get('limit')} builds){frees_up}.")
 
 
 def run(path: Path, dry_run: bool) -> None:
@@ -93,14 +93,14 @@ def run(path: Path, dry_run: bool) -> None:
         return
 
     client = StraufiClient()
-    with ui.spinner("Looking for an existing build"):
+    with ui.spinner("Checking for existing build"):
         existing = _find_same_build(client, found, packaged)
     if existing is not None:
-        ui.success(f"Nothing changed since build {existing['id']}")
+        ui.success(f"No changes since build {existing['id']}")
         ui.result({"build": existing, "reused": True, **package_info})
         return
 
-    with ui.spinner("Checking your quota"):
+    with ui.spinner("Checking build quota"):
         _check_quota(client)
     with ui.spinner("Uploading"):
         created = client.create_build(found.strategy_id)

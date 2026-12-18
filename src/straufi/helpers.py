@@ -1,4 +1,4 @@
-"""Helpers to write trading conditions."""
+"""Helpers for trading conditions."""
 
 import math
 import numbers
@@ -20,7 +20,7 @@ def _last_two(value: "pd.Series | float") -> tuple[float, float]:
 
 
 def crossed_above(series: "pd.Series", other: "pd.Series | float") -> bool:
-    """True if `series` went from below (or equal to) `other` to above it on the last candle.
+    """Return True if `series` crossed above `other` on the latest candle.
 
     >>> crossed_above(df["ema_fast"], df["ema_slow"])
     >>> crossed_above(df["rsi14"], 30)
@@ -30,7 +30,7 @@ def crossed_above(series: "pd.Series", other: "pd.Series | float") -> bool:
 
 
 def crossed_below(series: "pd.Series", other: "pd.Series | float") -> bool:
-    """True if `series` went from above (or equal to) `other` to below it on the last candle.
+    """Return True if `series` crossed below `other` on the latest candle.
 
     >>> crossed_below(df["ema_fast"], df["ema_slow"])
     >>> crossed_below(df["rsi14"], 30)

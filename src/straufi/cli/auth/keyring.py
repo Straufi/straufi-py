@@ -6,7 +6,7 @@ KEYRING_SERVICE = "straufi"
 
 
 def get() -> tuple[str, str | None] | None:
-    """Returns the refresh entry and the access token, or None when not logged in with the keyring."""
+    """Return `(refresh_entry, access_token)` from the keyring, or None if not stored."""
     import keyring
     from keyring.errors import KeyringError, NoKeyringError
 
@@ -16,12 +16,12 @@ def get() -> tuple[str, str | None] | None:
     except NoKeyringError:
         return None
     except KeyringError as e:
-        raise CredentialsError(f"Could not read your login from the system keyring: {e}") from None
+        raise CredentialsError(f"Could not read credentials from the system keyring: {e}") from None
     return (refresh_entry, access_token) if refresh_entry is not None else None
 
 
 def set(refresh_entry: str, access_token: str) -> bool:
-    """Returns False when there is no usable keyring."""
+    """Store credentials in the keyring. Return False if no usable keyring is available."""
     import keyring
     from keyring.errors import KeyringError
 
@@ -38,5 +38,5 @@ def delete() -> None:
     from keyring.errors import KeyringError
 
     for entry in ("refresh_token", "access_token"):
-        with suppress(KeyringError):  # Not there, or no keyring at all.
+        with suppress(KeyringError):  # Entry missing or no keyring available.
             keyring.delete_password(KEYRING_SERVICE, entry)

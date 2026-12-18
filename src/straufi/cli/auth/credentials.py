@@ -17,11 +17,11 @@ from . import keyring
 from .errors import CredentialsError
 
 REFRESH_MARGIN = timedelta(seconds=60)
-"""Access tokens expiring sooner than that are refreshed before use."""
+"""Refresh access tokens when they expire within this window."""
 
 
 class Storage(StrEnum):
-    """The system keyring, or credentials.json when there is none."""
+    """Where credentials are stored (system keyring or credentials.json)."""
 
     KEYRING = "keyring"
     FILE = "file"
@@ -59,7 +59,7 @@ class Credentials:
 
     @cached_property
     def _claims(self) -> dict[str, Any]:
-        """Extracts the claims from the access token (doesn't verify the signature)."""
+        """Decode JWT payload claims without verifying the signature."""
         try:
             payload = (self.access_token or "").split(".")[1]
             claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
@@ -69,7 +69,7 @@ class Credentials:
 
 
 def save(credentials: Credentials) -> Credentials:
-    """Saves the login where `credentials.storage` says, or in credentials.json when the keyring fails."""
+    """Save credentials to the configured storage, falling back to credentials.json if keyring fails."""
     login = {
         "refresh_token": credentials.refresh_token,
         "refresh_token_expires_at": credentials.refresh_token_expires_at.isoformat(),
@@ -77,13 +77,13 @@ def save(credentials: Credentials) -> Credentials:
     }
     path = credentials_path()
 
-    # Two entries, because Windows limits each one to ~1280 characters, and the access token is a JWT. The refresh
-    # token goes first: after a crash in between, the old access token is expired, and the new refresh token renews it.
+    # Store as two keyring entries to stay under Windows' ~1280-char limit per secret.
+    # Write the refresh token first so a crash between writes can still recover via refresh.
     if credentials.storage == Storage.KEYRING and keyring.set(json.dumps(login), credentials.access_token or ""):
         path.unlink(missing_ok=True)
     else:
         credentials.storage = Storage.FILE
-        keyring.delete()  # Don't leave half a login behind.
+        keyring.delete()  # Remove any partial keyring entries.
 
         path.parent.mkdir(parents=True, exist_ok=True)
         content = json.dumps({**login, "access_token": credentials.access_token})
@@ -103,7 +103,7 @@ def remove() -> None:
 
 
 def load_from_store() -> Credentials | None:
-    """Reads the login from credentials.json when it was saved there without a keyring, or else from the keyring."""
+    """Load credentials from credentials.json if present, otherwise from the system keyring."""
     storage: Storage
     try:
         if credentials_path().exists():
@@ -122,13 +122,13 @@ def load_from_store() -> Credentials | None:
             logged_in_at=datetime.fromisoformat(data["logged_in_at"]),
             storage=storage,
         )
-    except (OSError, ValueError, KeyError, TypeError):  # Written by an older version.
+    except (OSError, ValueError, KeyError, TypeError):  # Ignore unreadable or legacy formats.
         return None
 
 
 @contextmanager
 def lock_refresh_token() -> Generator[None]:
-    """Locks the credentials against the other straufi processes, while reading, refreshing and saving them."""
+    """Acquire an exclusive file lock around credential reads, refreshes, and writes."""
     path = config_dir() / "credentials.lock"
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a+b") as f:
@@ -153,7 +153,7 @@ def lock_refresh_token() -> Generator[None]:
 
 
 def load_or_none() -> Credentials | None:
-    """Unreadable credentials are replaced or deleted anyway."""
+    """Load credentials, returning None if they cannot be read."""
     try:
         return load_from_store()
     except CredentialsError:

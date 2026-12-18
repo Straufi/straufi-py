@@ -8,5 +8,5 @@ from ..local import project
 def run(path: Path) -> None:
     found = project.find_project(path)
     strategy = StraufiClient().set_active(found.strategy_id, False)
-    ui.success("Paused the strategy.")
+    ui.success("Strategy paused.")
     ui.result({"strategy": strategy})

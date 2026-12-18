@@ -2,13 +2,11 @@
 
 A trading strategy for [Straufi](https://straufi.com).
 
-Write your strategy in `strategy.py`.
-
-Run these commands from the project's virtual environment (e.g. `uv run straufi build`):
+Edit `strategy.py` to implement your strategy, then run commands from the project's virtual environment (for example `uv run straufi build`):
 
 ```sh
-straufi build      # Upload the code and build it on Straufi
-straufi backtest   # Open the page to test a build on past data
-straufi deploy     # Open the page to run a build
-straufi status     # See how it goes
+straufi build      # Package and build on Straufi
+straufi backtest   # Run a backtest or open the backtest page
+straufi deploy     # Deploy a build or open the deploy page
+straufi status     # Check strategy status and recent runs
 ```

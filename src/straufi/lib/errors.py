@@ -1,13 +1,13 @@
-"""Errors raised by straufi."""
+"""Exceptions raised by straufi."""
 
 
 class StraufiError(Exception):
-    """Base class for every error raised by straufi."""
+    """Base exception for straufi errors."""
 
 
 class ValidationError(StraufiError, ValueError):
-    """Something you built (a Config, an Order, an Instrument, an indicator...) is invalid."""
+    """Raised when a Config, Order, Instrument, or Indicator is invalid."""
 
 
 class NotRunningError(StraufiError, RuntimeError):
-    """A method that needs live data was called outside of a strategy run."""
+    """Raised when calling a runtime-only Strategy method outside `run()`."""

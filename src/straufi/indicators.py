@@ -1,13 +1,11 @@
-"""Technical indicators you can declare in `Config(indicators=...)`.
+"""Technical indicators for `Config(indicators=...)`.
 
-Indicators are computed by Straufi and show up as columns in `self.get_df(...)`:
-- for indicators with a single value, the column is its key:
-  `"rsi14": RSI(period=14)` -> `df["rsi14"]`
-- For indicators with several values, the columns are named `<key>_<value>`:
-  `"bb": BollingerBands(period=20)` -> `df["bb_upper"]`, `df["bb_middle"]`, `df["bb_lower"]`,
-  and `"adx": ADX()` -> `df["adx_adx"]`, `df["adx_plus_di"]`, `df["adx_minus_di"]`
+Straufi computes these indicators and adds them as columns in `self.get_df(...)`:
+- Single-output indicators use their alias directly: `"rsi14": RSI(period=14)` -> `df["rsi14"]`.
+- Multi-output indicators use `<alias>_<output>`:
+  `"bb": BollingerBands(period=20)` -> `df["bb_upper"]`, `df["bb_middle"]`, `df["bb_lower"]`.
 
-For formulas, usage tips, and warmup details, see the Indicators section of the Guide:
+See the Indicators guide for formulas and usage:
 [Moving Averages](/docs/indicators/moving-averages), [Momentum & Volume](/docs/indicators/momentum),
 [Trend](/docs/indicators/trend), and [Volatility & Channels](/docs/indicators/volatility).
 """
@@ -21,18 +19,18 @@ from .lib import checks
 from .lib.errors import ValidationError
 
 MAX_PERIOD = 500
-"""The longest period Straufi computes an indicator over, in candles. Checked here so that it fails before a build."""
+"""Maximum indicator period in candles."""
 
 
 @dataclass(frozen=True)
 class Indicator:
-    """Base class of every indicator. Use one of its subclasses, like `RSI(period=14)`."""
+    """Base class for technical indicators. Use a subclass such as `RSI(period=14)`."""
 
     name: ClassVar[str]
-    """The indicator's name in Straufi."""
+    """Indicator identifier on Straufi."""
 
     outputs: ClassVar[tuple[str, ...]]
-    """Names of the values this indicator produces."""
+    """Output names produced by this indicator."""
 
     def __post_init__(self) -> None:
         name = type(self).__name__
@@ -44,7 +42,7 @@ class Indicator:
                 value = checks.positive_int(value, f"{name} {f.name}")
                 if value > MAX_PERIOD:
                     raise ValidationError(
-                        f"{name} {f.name} must be at most {MAX_PERIOD} candles (Straufi's limit), got {value}"
+                        f"{name} {f.name} must be at most {MAX_PERIOD} candles, got {value}"
                     )
                 object.__setattr__(self, f.name, value)
             elif f.type is float:
@@ -59,7 +57,7 @@ class Indicator:
         }
 
     def columns(self, key: str) -> dict[str, str]:
-        """Maps each output of this indicator to its column name in the data, for the given key."""
+        """Map each output name to its DataFrame column name for the given alias."""
         if len(self.outputs) == 1:
             return {self.outputs[0]: key}
         return {output: f"{key}_{_snake_case(output)}" for output in self.outputs}

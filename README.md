@@ -1,24 +1,23 @@
 # straufi
 
-Write trading strategies in Python, and run them on [Straufi](https://straufi.com).
+Write trading strategies in Python and run them on [Straufi](https://straufi.com).
 
 ```sh
-uv add straufi             # or `poetry add straufi` or `pip install straufi`
-straufi login              # Logs in in your browser
-straufi init my-strategy   # Creates a strategy on Straufi, and its project, virtual environment and git repository
+uv add straufi             # or `poetry add straufi` / `pip install straufi`
+straufi login              # Log in via your browser
+straufi init my-strategy   # Create a strategy project, venv, and git repo
 cd my-strategy
 
-straufi build              # Uploads the code and builds it on Straufi
-straufi backtest           # Run and manage your backtests (start one, see past backtests, see its results, its logs...)
+straufi build              # Package and build your strategy on Straufi
+straufi backtest           # Run and inspect backtests
 straufi deploy             # Deploy a build to paper or live trading
 ```
 
 ## Writing a strategy
 
-A Straufi strategy is a [Python class](https://docs.python.org/3/tutorial/classes.html) that extends the `Strategy` base class.
-It must define two methods:
-- `config()` (`@staticmethod`) that returns a `Config` object that tells Straufi the instruments, indicators, and historical data you need.
-- `run()` that is called when your strategy is triggered, with the data of all your instruments.
+Subclass `Strategy` and implement two methods:
+- `config()` (`@staticmethod`) returns a `Config` declaring your instruments, indicators, and history.
+- `run()` executes on each trigger with your latest market data and account state.
 
 ```python
 from straufi import Config, Every, Instrument, Order, OrderSide, OrderType, Strategy
@@ -47,23 +46,19 @@ class MeanReversion(Strategy):
         open_orders = self.get_open_orders()
 
         for alias, instrument in self.instruments():
-            # `alias` is the key of the `instruments` dict in `Config`, `instrument` is the value.
-            # You can use the alias to easily access dataframes or other data easily. Like here:
             df = self.get_df(alias)
             last = df.iloc[-1]
 
             broker_budget = budgets.get(instrument.broker, {})
-            quote_available = broker_budget.get(instrument.quote, 0.0)  # e.g. how much USDT we can spend
-            base_owned = broker_budget.get(instrument.base, 0.0)  # e.g. how much BTC we can sell
+            quote_available = broker_budget.get(instrument.quote, 0.0)
+            base_owned = broker_budget.get(instrument.base, 0.0)
 
             print(f"{instrument}: close={last.close} rsi={last.rsi14:.1f} {instrument.quote}={quote_available}")
 
             if any(order.instrument == instrument for order in open_orders):
-                # We already have an open order on this instrument
                 continue
 
             if last.rsi14 < 30 and last.close < last.bb_lower and quote_available > 0:
-                # Place a Market Buy order for 10% of the USDT we have available
                 self.place_order(
                     Order(
                         instrument=instrument,
@@ -73,7 +68,6 @@ class MeanReversion(Strategy):
                     )
                 )
             elif last.rsi14 > 70 and last.close > last.bb_upper and base_owned > 0:
-                # Place a Market Sell order for everything we have for this crypto
                 self.place_order(
                     Order(
                         instrument=instrument,
@@ -84,40 +78,40 @@ class MeanReversion(Strategy):
                 )
 ```
 
-Every time the strategy is triggered, `run` is called with the data of all your instruments. In `run`, you can use:
-- `self.get_df()`: pandas DataFrame with the OHLCV and indicators of your instruments.
-- `self.get_wide("close")`: one column of all your instruments side by side, a column per alias.
-- `self.get_budget()`: how much of each asset you have, by broker then symbol: `{"binance": {"USDT": 100.0}}`.
-- `self.get_balances()`: how much of each asset is `free`, `locked` in open orders, and their `total`.
-- `self.get_holdings()`: everything you own, by broker then symbol, including what your open orders lock.
-- `self.get_equity("USDT")`: what everything you own is worth in USDT, at the last close of your instruments.
-- `self.get_open_orders()`: all your open orders, as `Order`s.
-- `self.place_order()`: places orders on the market.
-- `self.cancel_order()`: cancels open orders (those retrieved from `get_open_orders()`).
-- `self.cancel_all()`: cancels all your open orders, or those of one instrument.
-- `self.instruments()`: iterates over your instruments, as `(alias, Instrument)` pairs.
+Inside `run()`, you can call:
+- `self.get_df()` — OHLCV and indicator DataFrame for all instruments or a single alias.
+- `self.get_wide("close")` — a single column across all instruments, one column per alias.
+- `self.get_budget()` — free balances by broker and symbol, e.g. `{"binance": {"USDT": 100.0}}`.
+- `self.get_balances()` — `free`, `locked`, and `total` balances by broker and symbol.
+- `self.get_holdings()` — total balances (free + locked in open orders) by broker and symbol.
+- `self.get_equity("USDT")` — total value of your holdings in the given quote asset.
+- `self.get_open_orders()` — currently open `Order` objects.
+- `self.place_order()` — submit one or more orders.
+- `self.cancel_order()` — cancel specific open orders.
+- `self.cancel_all()` — cancel all open orders, optionally filtered to one instrument.
+- `self.instruments()` — iterate over `(alias, Instrument)` pairs from your config.
 
-Learn more by reading the documentation at https://docs.straufi.com
+Full documentation: https://docs.straufi.com
 
 ## Commands
 
-Run them from the project, or point to it with `--project`.
+Run these inside a project directory, or pass `--project <dir>`.
 
-| Command | Does |
+| Command | Description |
 |---|---|
-| `straufi build` | Packages the project and builds it on Straufi. With `--dry-run`, only runs the checks and shows the files that would be packaged, without sending anything |
-| `straufi backtest` | Backtests a build of the strategy on past data. Without options, opens the page to do it in your browser |
-| `straufi backtest list` | Lists the last backtests of the strategy, e.g. only the running ones with `--status running` |
-| `straufi backtest show <id>` | Shows a backtest: its status, metrics and trades. `--summary` leaves out the trades, and with `--json` the time series of the metrics |
-| `straufi backtest wait <id...>` | Waits until backtests are finished, then shows them. Fails if one of them didn't complete |
-| `straufi backtest logs <id>` | Shows what the strategy printed during a backtest, at the simulated time of each tick |
-| `straufi backtest cancel <id>` | Cancels a backtest that is not finished |
-| `straufi deploy` | Deploys a build of the strategy. Without options, opens the page to do it in your browser |
-| `straufi status` | Shows what the strategy runs, when it runs next, and its last executions |
-| `straufi pause` / `straufi resume` | Stops or restarts the strategy. Its open orders stay open |
-| `straufi usage` | Shows what you used of your plan: backtest hours and builds this hour, what's left, and when they reset |
-| `straufi instruments` | Lists the instruments strategies can trade, e.g. `--broker binance` |
+| `straufi build` | Package and build the project on Straufi. Use `--dry-run` to validate and list files without uploading. |
+| `straufi backtest` | Run a backtest, or open the backtest page in your browser if called without options. |
+| `straufi backtest list` | List recent backtests. Filter with `--status`. |
+| `straufi backtest show <id>` | Show status, metrics, and trades for a backtest. Use `--summary` to omit trades and metric series. |
+| `straufi backtest wait <id...>` | Wait for backtests to finish and display results. Exits non-zero if any backtest fails. |
+| `straufi backtest logs <id>` | Print strategy logs with simulated timestamps. |
+| `straufi backtest cancel <id>` | Cancel a running backtest. |
+| `straufi deploy` | Deploy a build, or open the deploy page in your browser if called without options. |
+| `straufi status` | Show strategy state, next run time, and recent executions. |
+| `straufi pause` / `straufi resume` | Pause or resume the strategy without touching open orders. |
+| `straufi usage` | Show plan quota usage and reset times. |
+| `straufi instruments` | List tradeable instruments. Filter with `--broker`. |
 
-`build` only builds the code again if it changed since the last build, and stops before uploading when you have no build left this hour. Pressing Ctrl+C while it runs cancels it.
+`straufi build` skips rebuilding when nothing changed since the last build, checks your hourly build quota before uploading, and cancels on Ctrl+C.
 
-Pass `--json` to any commands to return a single JSON document in stdout.
+Pass `--json` to any command for structured JSON output on stdout.

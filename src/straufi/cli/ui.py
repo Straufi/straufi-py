@@ -12,15 +12,14 @@ from rich.table import Table
 
 _stdout = Console(highlight=False)
 errors = Console(stderr=True, highlight=False)
-# In normal mode (not json output), messages for humans go to stdout. When using json mode it's switched to stderr,
-# because json messages go to stdout.
+# Route human-readable output to stderr in JSON mode so stdout stays valid JSON.
 console = _stdout
 _is_json_mode = False
 _ID_WIDTH = 36
 
 
 def set_json(enabled: bool) -> None:
-    """The callback of --json. It never turns it off, so that it can be given to a group or to its command."""
+    """Typer callback for --json. Sticky so group-level and subcommand-level flags both work."""
     global console, _is_json_mode
     if enabled:
         _is_json_mode, console = True, errors
@@ -36,7 +35,7 @@ def is_json() -> bool:
 
 
 def result(data: Any) -> None:
-    """The result of a command, printed as JSON on stdout with --json. Commands print it once, at their end."""
+    """Write the command's JSON result to stdout when --json is active."""
     if _is_json_mode:
         sys.stdout.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
         sys.stdout.flush()
@@ -60,13 +59,13 @@ def error(message: str) -> None:
 
 @contextmanager
 def spinner(message: str) -> Generator[Callable[[str], None]]:
-    """Shows a spinner until the block ends. It gets a function to change the message."""
+    """Display a spinner and yield a function to update its text."""
     with console.status(escape(message)) as status:
         yield lambda text: status.update(escape(text))
 
 
 def details(rows: Mapping[str, str]) -> None:
-    """Shows labelled values, one per line."""
+    """Print key-value pairs aligned in two columns."""
     grid = Table.grid(padding=(0, 2))
     grid.add_column(style="dim")
     grid.add_column()
@@ -76,7 +75,7 @@ def details(rows: Mapping[str, str]) -> None:
 
 
 def table(columns: Iterable[str], rows: Iterable[Iterable[str]], ids: bool = True) -> None:
-    """Shows a table. With `ids`, its first column holds IDs, which must stay whole to be copied."""
+    """Print a table. When `ids` is True, keep the first column unwrapped so UUIDs stay copyable."""
     shown = Table(box=box.SIMPLE_HEAD, pad_edge=False)
     first, *others = columns
     shown.add_column(first, no_wrap=True, min_width=_ID_WIDTH if ids else None)
@@ -88,20 +87,20 @@ def table(columns: Iterable[str], rows: Iterable[Iterable[str]], ids: bool = Tru
 
 
 def log(time: str, source: str, message: str) -> None:
-    """A line of logs, tagged with its source unless it's stdout."""
+    """Print a log line, tagging non-stdout sources."""
     tag = "" if source == "stdout" else f" [yellow]{escape(source)}[/yellow]"
     console.print(f"[dim]{escape(time)}[/dim]{tag} {escape(message.rstrip(chr(10)))}", soft_wrap=True)
 
 
 def format_time(value: str | None) -> str:
-    """An ISO 8601 date from the API, in the local timezone."""
+    """Format an ISO 8601 timestamp in the local timezone."""
     if not value:
         return "-"
     return datetime.fromisoformat(value).astimezone().strftime("%Y-%m-%d %H:%M")
 
 
 def format_utc(value: str) -> str:
-    """An ISO 8601 date from the API, in UTC: for the simulated times of backtests, which are aligned on UTC."""
+    """Format an ISO 8601 timestamp in UTC."""
     return datetime.fromisoformat(value).astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")
 
 

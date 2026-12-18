@@ -86,7 +86,7 @@ class Backtest(TypedDict):
     simulationsCount: int
     instruments: list[InstrumentInfo]
     finishedAt: NotRequired[str]
-    """Once all its simulations are finished."""
+    """Set once all simulations have finished."""
 
 
 class MetricPoint(TypedDict):
@@ -97,11 +97,11 @@ class MetricPoint(TypedDict):
 class InstrumentPnl(TypedDict):
     instrument: InstrumentInfo
     pnl: float
-    """The sum of the PnL of its trades in USD, net of their fees."""
+    """Net PnL in USD across all trades for this instrument."""
 
 
 class Metrics(TypedDict):
-    """Returns are fractions (0.1 is 10%). The gateway leaves out the ratios whose denominator is 0."""
+    """Backtest metrics. Returns are fractions (0.1 = 10%); ratios with zero denominator are omitted."""
 
     portfolioValue: list[MetricPoint]
     buyAndHold: list[MetricPoint]
@@ -125,7 +125,7 @@ class Metrics(TypedDict):
 
 
 class Simulation(TypedDict):
-    """One run of a backtest, with one budget."""
+    """A single simulation run within a backtest."""
 
     id: str
     backtestId: str
@@ -144,7 +144,7 @@ class Simulation(TypedDict):
 
 class ExecutionLog(TypedDict):
     ts: str
-    """When it was written: in backtests, the simulated time of the tick."""
+    """Log timestamp (simulated tick time for backtests)."""
     source: str
     message: str
     truncated: bool
@@ -153,15 +153,15 @@ class ExecutionLog(TypedDict):
 class Quota(TypedDict):
     used: int
     limit: NotRequired[int]
-    """Absent when unlimited."""
+    """Omitted when unlimited."""
     resetsAt: NotRequired[str]
-    """When the usage goes back to 0 (backtest hours), or when the next unit frees up (builds, over a rolling hour)."""
+    """Reset timestamp (full reset for backtest hours, next slot for rolling hourly builds)."""
 
 
 class Usage(TypedDict):
-    """`GET /v1/usage`: what the account used of its plan's quotas."""
+    """Account quota usage returned by `GET /v1/usage`."""
 
     backtestHours: Quota
-    """The hours of backtests started in the plan's period."""
+    """Backtest hours used in the current billing period."""
     builds: Quota
-    """The builds created in the last hour, across all strategies."""
+    """Builds created across all strategies in the last hour."""

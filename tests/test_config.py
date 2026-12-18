@@ -77,7 +77,7 @@ def test_resolve_instruments():
     assert config.resolve_instrument(DOGE) == DOGE
     assert config.resolve_instrument_alias(DOGE) == "doge"
     assert config.resolve_instrument_alias("pepe") == "pepe"
-    with pytest.raises(ValidationError, match=r"Unknown instrument 'eth'\. Your instruments are: 'pepe', 'doge'"):
+    with pytest.raises(ValidationError, match=r"Unknown instrument 'eth'\. Configured instruments: 'pepe', 'doge'"):
         config.resolve_instrument("eth")
     with pytest.raises(ValidationError, match="not in your instruments"):
         config.resolve_instrument_alias(Instrument("BTC", "USDT", "binance"))
@@ -86,22 +86,22 @@ def test_resolve_instruments():
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
-        ({"instruments": {}, "lookback": 10, "interval": "1h", "frequency": "1h"}, "can't be empty"),
+        ({"instruments": {}, "lookback": 10, "interval": "1h", "frequency": "1h"}, "cannot be empty"),
         ({"instruments": [PEPE], "lookback": 10, "interval": "1h", "frequency": "1h"}, "must be a dict"),
-        ({"instruments": {"a": PEPE, "b": PEPE}, "lookback": 10, "interval": "1h", "frequency": "1h"}, "appears twice"),
+        ({"instruments": {"a": PEPE, "b": PEPE}, "lookback": 10, "interval": "1h", "frequency": "1h"}, "listed twice"),
         ({"instruments": {"a": "PEPE"}, "lookback": 10, "interval": "1h", "frequency": "1h"}, "must be an Instrument"),
         ({"instruments": {"pepe": PEPE}, "lookback": 0, "interval": "1h", "frequency": "1h"}, "greater than 0"),
-        ({"instruments": {"pepe": PEPE}, "lookback": 1.5, "interval": "1h", "frequency": "1h"}, "whole number"),
+        ({"instruments": {"pepe": PEPE}, "lookback": 1.5, "interval": "1h", "frequency": "1h"}, "integer"),
         (
             {"instruments": {"pepe": PEPE}, "lookback": 1, "interval": "1h", "frequency": Every},
             "forget the parentheses",
         ),
-        ({"instruments": {"pepe": PEPE}, "lookback": 1, "interval": "1h", "frequency": 15}, "must be like"),
+        ({"instruments": {"pepe": PEPE}, "lookback": 1, "interval": "1h", "frequency": 15}, "must be a Frequency"),
         (
             {"instruments": {"pepe": PEPE}, "lookback": 1, "interval": "7min", "frequency": "1h"},
             "interval must be one of",
         ),
-        ({"instruments": {"pepe": PEPE}, "lookback": 1, "interval": 15, "frequency": "1h"}, "or a timedelta"),
+        ({"instruments": {"pepe": PEPE}, "lookback": 1, "interval": 15, "frequency": "1h"}, "or timedelta"),
         (
             {"instruments": {"pepe": PEPE}, "lookback": 1, "interval": "1h", "frequency": "30min"},
             "multiple of interval",
@@ -272,15 +272,15 @@ def test_frequency_shorthand():
         ((), {"hours": 1, "minutes": 30}, "not both"),
         ((timedelta(minutes=90),), {}, "must be one of"),
         ((timedelta(seconds=30),), {}, "must be one of"),
-        (("1h30min",), {}, "must be like"),
-        (("1d",), {}, "must be like"),
-        (("30s",), {}, "must be like"),
-        (("",), {}, "must be like"),
-        (("15",), {}, "must be like"),
-        ((15,), {}, "or a timedelta"),
+        (("1h30min",), {}, "must be a duration"),
+        (("1d",), {}, "must be a duration"),
+        (("30s",), {}, "must be a duration"),
+        (("",), {}, "must be a duration"),
+        (("15",), {}, "must be a duration"),
+        ((15,), {}, "or timedelta"),
         (("1h",), {"minutes": 30}, "not both"),
-        ((), {"minutes": 7.5}, "whole number"),
-        ((), {"hours": -1, "minutes": 90}, "whole number"),
+        ((), {"minutes": 7.5}, "integer"),
+        ((), {"hours": -1, "minutes": 90}, "integer"),
     ],
 )
 def test_invalid_every(args, kwargs, message):

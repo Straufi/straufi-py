@@ -7,19 +7,19 @@ from .errors import ValidationError
 
 def text(value: object, field: str) -> str:
     if not isinstance(value, str) or not value.strip():
-        raise ValidationError(f"{field} must be a non-empty text, got {value!r}")
+        raise ValidationError(f"{field} must be a non-empty string, got {value!r}")
     return value.strip()
 
 
 def positive_int(value: object, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, numbers.Integral) or value <= 0:
-        raise ValidationError(f"{field} must be a whole number greater than 0, got {value!r}")
+        raise ValidationError(f"{field} must be an integer greater than 0, got {value!r}")
     return int(value)
 
 
 def non_negative_int(value: object, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, numbers.Integral) or value < 0:
-        raise ValidationError(f"{field} must be a whole number greater than or equal to 0, got {value!r}")
+        raise ValidationError(f"{field} must be a non-negative integer, got {value!r}")
     return int(value)
 
 
@@ -30,8 +30,7 @@ def number(value: object, field: str, *, positive: bool = False) -> float:
     result = float(value)
     if math.isnan(result):
         raise ValidationError(
-            f"{field} is NaN (not a number). This often happens when an indicator "
-            "doesn't have enough data yet: check your values before using them."
+            f"{field} is NaN. Check for missing indicator warmup values before using them."
         )
     if math.isinf(result):
         raise ValidationError(f"{field} must be a finite number, got {result}")
@@ -46,7 +45,7 @@ def optional_number(value: object, field: str, *, positive: bool = False) -> flo
 
 
 def optional_datetime(value: object, field: str) -> datetime | None:
-    """Accepts a datetime or an ISO 8601 string. Always returns UTC."""
+    """Parse a datetime or ISO 8601 string and normalize to UTC."""
     if value is None:
         return None
 

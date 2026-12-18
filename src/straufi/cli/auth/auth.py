@@ -8,10 +8,9 @@ from .errors import SessionExpiredError
 
 
 def access_token() -> str | None:
-    """A valid access token, refreshed if needed, or None when logged out.
+    """Return a valid access token (refreshing if needed), or None if logged out.
 
-    You can also define the environment variable `STRAUFI_TOKEN` which will always take precedence,
-    for example for a CI system. It will not be refreshed or saved.
+    If `STRAUFI_TOKEN` is set, return it directly without refreshing or saving.
     """
     if token := os.environ.get("STRAUFI_TOKEN", "").strip():
         return token
@@ -20,10 +19,9 @@ def access_token() -> str | None:
     if creds is None or not creds.expires_soon:
         return creds and creds.access_token
 
-    # Ensure only a single process at a time refreshes the access token, because refresh tokens
-    # are valid once, and reusing one revokes the login.
+    # Serialize token refreshes across processes because refresh tokens are single-use.
     with credentials.lock_refresh_token():
-        # Another process may have refreshed (or logged out) while we waited the lock.
+        # Re-read in case another process already refreshed or logged out.
         creds = credentials.load_from_store()
         if creds is None or not creds.expires_soon:
             return creds and creds.access_token
@@ -35,7 +33,7 @@ def access_token() -> str | None:
         try:
             tokens = api.refresh(creds.refresh_token)
         except api.GatewayError as e:
-            if e.status == 401:  # Revoked, expired, or reused: the login is over.
+            if e.status == 401:  # Token was revoked, expired, or reused.
                 credentials.remove()
                 raise SessionExpiredError() from None
             raise
@@ -50,14 +48,14 @@ def access_token() -> str | None:
 
 
 def login(tokens: api.Tokens) -> tuple[credentials.Credentials, credentials.Credentials | None]:
-    """Saves a new login. Returns it, and the previous one, for the caller to revoke."""
+    """Save new credentials and return `(new, previous)` so the caller can revoke the old session."""
     with credentials.lock_refresh_token():
         previous = credentials.load_or_none()
         return credentials.save(credentials.Credentials.from_tokens(tokens)), previous
 
 
 def logout() -> credentials.Credentials | None:
-    """Deletes the login. Returns it, for the caller to revoke."""
+    """Delete stored credentials and return them so the caller can revoke the session."""
     with credentials.lock_refresh_token():
         previous = credentials.load_or_none()
         credentials.remove()

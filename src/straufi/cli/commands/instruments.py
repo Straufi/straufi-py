@@ -8,7 +8,7 @@ def run(broker: str | None) -> None:
         brokers = sorted({instrument["broker"] for instrument in instruments})
         instruments = [instrument for instrument in instruments if instrument["broker"] == broker.lower()]
         if not instruments:
-            ui.warning(f"There are no instruments on {broker}. The brokers are: {', '.join(brokers)}.")
+            ui.warning(f"No instruments found for {broker}. Available brokers: {', '.join(brokers)}.")
 
     instruments.sort(key=lambda i: (i["broker"], i["base"], i["quote"]))
     if instruments:

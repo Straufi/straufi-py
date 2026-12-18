@@ -14,7 +14,6 @@ dependencies = [
 dev = ["ruff>=0.15"]
 
 [tool.straufi]
-# Where your strategy is: "<python file without .py>:<class name>"
+# Format: "<module>:<ClassName>"
 entrypoint = "strategy:$class_name"
-# The strategy on Straufi that this project builds
 id = "$strategy_id"

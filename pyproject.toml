@@ -1,7 +1,7 @@
 [project]
 name = "straufi"
 version = "0.1.0"
-description = "Write trading strategies for the Straufi platform, and deploy them with the straufi CLI."
+description = "Python SDK and CLI for writing and deploying Straufi trading strategies."
 readme = "README.md"
 authors = [{ name = "Straufi Team" }]
 requires-python = ">=3.12"
