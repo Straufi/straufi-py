@@ -12,13 +12,13 @@ from . import usage
 
 POLL_SECONDS = 2.0
 
-_WAITING = {
+_WAITING_MESSAGES = {
     BuildStatus.QUEUED: "Waiting for a builder",
     BuildStatus.BUILDING: "Building your code",
 }
 
 
-def _package(found: project.Project) -> package.Package:
+def _prepare_package(found: project.Project) -> package.Package:
     """Validate the project and build a reproducible source archive."""
     with ui.spinner(f"Checking {found.entrypoint}"):
         warnings = project.check_project(found)
@@ -26,34 +26,39 @@ def _package(found: project.Project) -> package.Package:
 
     instruments = ", ".join(str(instrument) for instrument in loaded.config.instruments.values())
     ui.success(f"Checked {found.entrypoint}, trades {instruments}")
+
     for warning in warnings:
         ui.warning(warning)
 
     with ui.spinner("Packaging"):
         files = package.collect_files(found)
         packaged = package.build_package(found, files)
+
     ui.success(f"Packaged {len(files)} files ({ui.format_size(len(packaged.data))})")
 
     if secrets := package.secret_files(found, files):
         ui.warning(f"Potential secret files included: {', '.join(secrets)}. Add them to .gitignore to exclude them.")
+
     return packaged
 
 
-def _find_same_build(client: StraufiClient, found: project.Project, packaged: package.Package) -> Build | None:
+def _find_matching_build(client: StraufiClient, found: project.Project, packaged: package.Package) -> Build | None:
     """Return an existing build matching the current archive checksum and Python version, if any."""
+    py_version = project.python_version()
     for build in client.list_builds(found.strategy_id, BuildStatus.AVAILABLE):
-        if build.get("uploadChecksum") == packaged.sha256 and build.get("pythonVersion") == project.python_version():
+        if build.get("uploadChecksum") == packaged.sha256 and build.get("pythonVersion") == py_version:
             return build
     return None
 
 
 def _wait_for_build(client: StraufiClient, current: Build) -> Build:
     started = time.monotonic()
+
     try:
         with ui.spinner("Waiting for a builder") as update:
-            while current["status"] in _WAITING:
+            while current["status"] in _WAITING_MESSAGES:
                 elapsed = ui.format_duration(time.monotonic() - started)
-                update(f"{_WAITING[current['status']]} ({elapsed})")
+                update(f"{_WAITING_MESSAGES[current['status']]} ({elapsed})")
                 time.sleep(POLL_SECONDS)
                 current = client.get_build(current["id"])
     except KeyboardInterrupt:
@@ -75,8 +80,10 @@ def _check_quota(client: StraufiClient) -> None:
         quota = client.get_usage()
     except api.GatewayError:
         return  # Let Straufi enforce quota if the usage endpoint fails.
-    if quota is None or usage.left(builds := quota["builds"]) != 0:
+
+    if quota is None or usage.remaining_quota(builds := quota["builds"]) != 0:
         return
+
     resets_at = builds.get("resetsAt")
     frees_up = f". Next slot opens at {ui.format_time(resets_at)}" if resets_at else ""
     raise StraufiError(f"Hourly build limit reached ({builds.get('limit')} builds){frees_up}.")
@@ -84,8 +91,9 @@ def _check_quota(client: StraufiClient) -> None:
 
 def run(path: Path, dry_run: bool) -> None:
     found = project.find_project(path)
-    packaged = _package(found)
+    packaged = _prepare_package(found)
     package_info = {"files": packaged.files, "checksum": packaged.sha256, "sizeBytes": len(packaged.data)}
+
     if dry_run:
         for file in packaged.files:
             ui.info(f"  {file}")
@@ -93,8 +101,10 @@ def run(path: Path, dry_run: bool) -> None:
         return
 
     client = StraufiClient()
+
     with ui.spinner("Checking for existing build"):
-        existing = _find_same_build(client, found, packaged)
+        existing = _find_matching_build(client, found, packaged)
+
     if existing is not None:
         ui.success(f"No changes since build {existing['id']}")
         ui.result({"build": existing, "reused": True, **package_info})
@@ -102,16 +112,18 @@ def run(path: Path, dry_run: bool) -> None:
 
     with ui.spinner("Checking build quota"):
         _check_quota(client)
+
     with ui.spinner("Uploading"):
         created = client.create_build(found.strategy_id)
         api.upload(created["uploadUrl"], created["uploadHeaders"], packaged.data)
         committed = client.commit_build(
             created["build"]["id"],
-            project.manifest(found),
+            project.build_manifest(found),
             packaged.sha256,
             len(packaged.data),
             project.python_version(),
         )
+
     ui.success(f"Uploaded {ui.format_size(len(packaged.data))}")
     built = _wait_for_build(client, committed)
     ui.result({"build": built, "reused": False, **package_info})

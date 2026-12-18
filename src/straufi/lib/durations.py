@@ -14,8 +14,8 @@ DURATION_REGEX = re.compile(r"(?P<amount>\d+)\s*(?:(?P<hours>h|hr|hrs|hour|hours
 def to_minutes(value: object, field: str) -> int:
     """Parse a duration string (e.g. "15min", "1h") or timedelta into minutes."""
     if isinstance(value, timedelta):
-        minutes, rest = divmod(value, timedelta(minutes=1))
-        if rest or minutes not in ALLOWED_MINUTES:
+        minutes, remainder = divmod(value, timedelta(minutes=1))
+        if remainder or minutes not in ALLOWED_MINUTES:
             raise ValidationError(f"{field} must be one of {ALLOWED_HELP_STRING}, got {value}")
         return minutes
 
@@ -34,13 +34,15 @@ def from_parts(hours: int, minutes: int, field: str) -> int:
     """Convert either hours or minutes (not both) into total minutes."""
     if hours and minutes:
         raise ValidationError(f"{field} takes hours or minutes, not both")
+
     if hours in HOURS:
         return hours * 60
+
     if minutes in MINUTES:
         return minutes
-    raise ValidationError(
-        f"{field} must be one of {ALLOWED_HELP_STRING}, got {f'{hours}h' if hours else f'{minutes}min'}"
-    )
+
+    given = f"{hours}h" if hours else f"{minutes}min"
+    raise ValidationError(f"{field} must be one of {ALLOWED_HELP_STRING}, got {given}")
 
 
 def format_minutes(minutes: int) -> str:

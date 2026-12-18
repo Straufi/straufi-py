@@ -33,45 +33,44 @@ class Indicator:
     """Output names produced by this indicator."""
 
     def __post_init__(self) -> None:
-        name = type(self).__name__
+        class_name = type(self).__name__
+
         for f in fields(self):
             value = getattr(self, f.name)
+
             if f.name == "price_type":
-                object.__setattr__(self, f.name, PriceType.parse(value, f"{name} price_type"))
+                object.__setattr__(self, f.name, PriceType.parse(value, f"{class_name} price_type"))
             elif f.type is int:
-                value = checks.positive_int(value, f"{name} {f.name}")
+                value = checks.positive_int(value, f"{class_name} {f.name}")
                 if value > MAX_PERIOD:
-                    raise ValidationError(
-                        f"{name} {f.name} must be at most {MAX_PERIOD} candles, got {value}"
-                    )
+                    raise ValidationError(f"{class_name} {f.name} must be at most {MAX_PERIOD} candles, got {value}")
                 object.__setattr__(self, f.name, value)
             elif f.type is float:
-                object.__setattr__(self, f.name, checks.number(value, f"{name} {f.name}", positive=True))
+                object.__setattr__(self, f.name, checks.number(value, f"{class_name} {f.name}", positive=True))
 
     def parameters(self) -> dict[str, Any]:
-        return {
-            _camel_case(f.name): (
-                getattr(self, f.name).value if isinstance(getattr(self, f.name), Enum) else getattr(self, f.name)
-            )
-            for f in fields(self)
-        }
+        params: dict[str, Any] = {}
+        for f in fields(self):
+            value = getattr(self, f.name)
+            params[_to_camel_case(f.name)] = value.value if isinstance(value, Enum) else value
+        return params
 
     def columns(self, key: str) -> dict[str, str]:
         """Map each output name to its DataFrame column name for the given alias."""
         if len(self.outputs) == 1:
             return {self.outputs[0]: key}
-        return {output: f"{key}_{_snake_case(output)}" for output in self.outputs}
+        return {output: f"{key}_{_to_snake_case(output)}" for output in self.outputs}
 
     def to_dict(self, key: str) -> dict[str, Any]:
         return {"indicatorName": self.name, "parameters": self.parameters(), "columns": self.columns(key)}
 
 
-def _camel_case(name: str) -> str:
+def _to_camel_case(name: str) -> str:
     first, *rest = name.split("_")
     return first + "".join(word.capitalize() for word in rest)
 
 
-def _snake_case(name: str) -> str:
+def _to_snake_case(name: str) -> str:
     return "".join(f"_{char.lower()}" if char.isupper() else char for char in name)
 
 

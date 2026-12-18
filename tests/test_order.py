@@ -9,7 +9,7 @@ from straufi import Instrument, Order, OrderSide, OrderStatus, OrderTimeInForce,
 PEPE = Instrument("PEPE", "USDT", "binance")
 
 
-def test_sample_stop_loss_limit_order():
+def test_stop_loss_limit_order():
     order = Order(
         instrument=PEPE,
         type=OrderType.STOP_LOSS_LIMIT,
@@ -20,24 +20,21 @@ def test_sample_stop_loss_limit_order():
         trigger_price=99.0,
         trailing_delta=0.5,
     )
+
     assert order.volume == 100.0 and isinstance(order.volume, float)
     assert order.is_new
 
 
-def test_enums_accept_text_in_any_case():
+def test_enums_accept_loose_strings():
     order = Order(instrument=PEPE, type="limit", side="Buy", volume=1, limit_price=2, time_in_force="ioc")
     assert (order.type, order.side, order.time_in_force) == (OrderType.LIMIT, OrderSide.BUY, OrderTimeInForce.IOC)
     assert Order(instrument=PEPE, type="stop-loss", side="sell", volume=1, trigger_price=1).type is OrderType.STOP_LOSS
 
 
 def test_limit_orders_default_to_gtc():
-    assert (
-        Order(instrument=PEPE, type="LIMIT", side="BUY", volume=1, limit_price=2).time_in_force is OrderTimeInForce.GTC
-    )
-    assert (
-        Order(instrument=PEPE, type="LIMIT_MAKER", side="BUY", volume=1, limit_price=2).time_in_force
-        is OrderTimeInForce.GTC
-    )
+    for order_type in ("LIMIT", "LIMIT_MAKER"):
+        order = Order(instrument=PEPE, type=order_type, side="BUY", volume=1, limit_price=2)
+        assert order.time_in_force is OrderTimeInForce.GTC
 
 
 def test_numpy_numbers_are_accepted():
@@ -74,16 +71,35 @@ def test_invalid_orders(kwargs, message):
         Order(instrument=PEPE, **kwargs)
 
 
-def test_positions_round_trip_and_skip_new_order_rules():
+def test_existing_order_round_trip():
     data = {
-        "id": "1", "order_id": "b-1", "broker": "Binance", "base": "pepe", "quote": "usdt",
-        "type": "LIMIT", "side": "BUY", "status": "PARTIALLY_FILLED", "in_order_book": True,
-        "volume_traded": 5, "quote_volume_traded": 0.5, "volume": 10, "quote_volume": 1, "display_volume": 0,
-        "time_in_force": "GTC", "limit_price": 0.1, "trigger_price": 0, "trailing_delta": 0,
-        "submitted_at": "2026-09-01T10:00:00Z", "new_at": "2026-09-01T12:00:00+02:00", "triggered_at": None,
-        "last_partially_filled_at": "2026-09-01T10:05:00", "some_future_field": "ignored",
-    }  # fmt: skip
+        "id": "1",
+        "order_id": "b-1",
+        "broker": "Binance",
+        "base": "pepe",
+        "quote": "usdt",
+        "type": "LIMIT",
+        "side": "BUY",
+        "status": "PARTIALLY_FILLED",
+        "in_order_book": True,
+        "volume_traded": 5,
+        "quote_volume_traded": 0.5,
+        "volume": 10,
+        "quote_volume": 1,
+        "display_volume": 0,
+        "time_in_force": "GTC",
+        "limit_price": 0.1,
+        "trigger_price": 0,
+        "trailing_delta": 0,
+        "submitted_at": "2026-09-01T10:00:00Z",
+        "new_at": "2026-09-01T12:00:00+02:00",
+        "triggered_at": None,
+        "last_partially_filled_at": "2026-09-01T10:05:00",
+        "some_future_field": "ignored",
+    }
+
     order = Order.from_dict(data)
+
     assert order.status is OrderStatus.PARTIALLY_FILLED and not order.is_new
     assert order.instrument == PEPE
     assert order.submitted_at == datetime(2026, 9, 1, 10, tzinfo=UTC)
@@ -91,18 +107,26 @@ def test_positions_round_trip_and_skip_new_order_rules():
     assert Order.from_dict(order.to_dict()) == order
 
 
-def test_repr_only_shows_set_fields():
+def test_repr_and_dict_serialization():
     order = Order(instrument=PEPE, type="MARKET", side="BUY", volume=1)
+
     assert repr(order) == "Order(instrument=PEPE/USDT on binance, type=MARKET, side=BUY, volume=1.0)"
-
-
-def test_instrument_is_flattened_in_dicts():
-    order = Order(instrument=PEPE, type="MARKET", side="BUY", volume=1)
-    assert order.to_dict() == {"base": "PEPE", "quote": "USDT", "broker": "binance", "type": "MARKET", "side": "BUY",
-                               "volume": 1.0}  # fmt: skip
+    assert order.to_dict() == {
+        "base": "PEPE",
+        "quote": "USDT",
+        "broker": "binance",
+        "type": "MARKET",
+        "side": "BUY",
+        "volume": 1.0,
+    }
     assert Order.from_dict(order.to_dict()) == order
-    nested = {"instrument": {"base": "pepe", "quote": "usdt", "broker": "Binance"}, "type": "MARKET", "side": "BUY",
-              "volume": 1}  # fmt: skip
+
+    nested = {
+        "instrument": {"base": "pepe", "quote": "usdt", "broker": "Binance"},
+        "type": "MARKET",
+        "side": "BUY",
+        "volume": 1,
+    }
     assert Order.from_dict(nested) == order
 
 

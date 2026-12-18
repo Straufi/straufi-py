@@ -2,9 +2,9 @@
 
 from dataclasses import dataclass, fields
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, SupportsFloat
+from typing import TYPE_CHECKING, Any, NoReturn, SupportsFloat
 
-from .enums import OrderSide, OrderStatus, OrderTimeInForce, OrderType
+from .enums import OrderSide, OrderStatus, OrderTimeInForce, OrderType, _LooseEnum
 from .instrument import Instrument
 from .lib import checks
 from .lib.errors import ValidationError
@@ -22,13 +22,17 @@ _TRIGGERED_TYPES = {
     OrderType.STOP_LOSS_LIMIT,
     OrderType.TAKE_PROFIT_LIMIT,
 }
-_TIME_IN_FORCE_TYPES = {
-    OrderType.LIMIT,
-    OrderType.ICEBERG,
-    OrderType.STOP_LOSS_LIMIT,
-    OrderType.TAKE_PROFIT_LIMIT,
-    OrderType.LIMIT_MAKER,
-}
+_TIME_IN_FORCE_TYPES = _LIMIT_TYPES
+_NUMERIC_FIELDS = (
+    "volume",
+    "quote_volume",
+    "display_volume",
+    "limit_price",
+    "trigger_price",
+    "trailing_delta",
+    "volume_traded",
+    "quote_volume_traded",
+)
 _DATETIME_FIELDS = ("submitted_at", "new_at", "triggered_at", "last_partially_filled_at")
 
 
@@ -107,17 +111,17 @@ class Order:
                 f"Order instrument must be an Instrument, got {self.instrument!r}. "
                 "Use an instrument from your Config or self.instruments()."
             )
+
         self.type = OrderType.parse(self.type, "Order type")
         self.side = OrderSide.parse(self.side, "Order side")
+
         if self.time_in_force is not None:
             self.time_in_force = OrderTimeInForce.parse(self.time_in_force, "Order time_in_force")
+
         if self.status is not None:
             self.status = OrderStatus.parse(self.status, "Order status")
 
-        for name in (
-            "volume", "quote_volume", "display_volume", "limit_price", "trigger_price",
-            "trailing_delta", "volume_traded", "quote_volume_traded",
-        ):  # fmt: skip
+        for name in _NUMERIC_FIELDS:
             setattr(self, name, checks.optional_number(getattr(self, name), f"Order {name}"))
 
         for name in _DATETIME_FIELDS:
@@ -145,69 +149,91 @@ class Order:
     def broker(self) -> str:
         return self.instrument.broker
 
+    def _fail(self, message: str) -> NoReturn:
+        raise ValidationError(f"Invalid {self.type.name} order ({message})")
+
+    def _forbid(self, *field_names: str, reason: str) -> None:
+        for name in field_names:
+            if getattr(self, name) is not None:
+                self._fail(f"{name} cannot be set; {reason}")
+
     def validate(self) -> None:
         """Validate this order before submission. Raises `ValidationError` if invalid."""
+        self._validate_size()
+        self._validate_limit_price()
+        self._validate_trigger()
+        self._validate_iceberg()
+        self._validate_time_in_force()
 
-        def _fail_validation(message: str) -> None:
-            raise ValidationError(f"Invalid {self.type.name} order ({message})")
+    def _validate_size(self) -> None:
+        if self.volume is not None and self.volume <= 0:
+            self._fail(f"volume must be greater than 0, got {self.volume}")
 
-        def _forbid_setter(*names: str, reason: str) -> None:
-            for name in names:
-                if getattr(self, name) is not None:
-                    _fail_validation(f"{name} cannot be set; {reason}")
-
-        volume, limit_price, display_volume = self.volume, self.limit_price, self.display_volume
-
-        # Order size
-        if volume is not None and volume <= 0:
-            _fail_validation(f"volume must be greater than 0, got {volume}")
         if self.quote_volume is not None and self.quote_volume <= 0:
-            _fail_validation(f"quote_volume must be greater than 0, got {self.quote_volume}")
+            self._fail(f"quote_volume must be greater than 0, got {self.quote_volume}")
+
         if self.type is OrderType.MARKET:
             if (self.volume is None) == (self.quote_volume is None):
-                _fail_validation("set either volume or quote_volume, not both")
-        else:
-            if volume is None:
-                _fail_validation("volume is required")
-            _forbid_setter("quote_volume", reason="only MARKET orders support quote_volume")
+                self._fail("set either volume or quote_volume, not both")
+            return
 
-        # Prices
-        if self.type in _LIMIT_TYPES:
-            if limit_price is None:
-                _fail_validation("limit_price is required")
-            elif limit_price <= 0:
-                _fail_validation(f"limit_price must be greater than 0, got {limit_price}")
-        else:
-            _forbid_setter("limit_price", reason="only limit order types accept limit_price")
+        if self.volume is None:
+            self._fail("volume is required")
 
-        if self.type in _TRIGGERED_TYPES:
-            if self.trigger_price is None and self.trailing_delta is None:
-                _fail_validation("set trigger_price, trailing_delta, or both")
-            if self.trigger_price is not None and self.trigger_price <= 0:
-                _fail_validation(f"trigger_price must be greater than 0, got {self.trigger_price}")
-            if self.trailing_delta is not None and self.trailing_delta <= 0:
-                _fail_validation(f"trailing_delta must be greater than 0, got {self.trailing_delta}")
-        else:
-            _forbid_setter(
-                "trigger_price", "trailing_delta", reason="only STOP_LOSS and TAKE_PROFIT orders use triggers"
+        self._forbid("quote_volume", reason="only MARKET orders support quote_volume")
+
+    def _validate_limit_price(self) -> None:
+        if self.type not in _LIMIT_TYPES:
+            self._forbid("limit_price", reason="only limit order types accept limit_price")
+            return
+
+        if self.limit_price is None:
+            self._fail("limit_price is required")
+
+        if self.limit_price <= 0:
+            self._fail(f"limit_price must be greater than 0, got {self.limit_price}")
+
+    def _validate_trigger(self) -> None:
+        if self.type not in _TRIGGERED_TYPES:
+            self._forbid(
+                "trigger_price",
+                "trailing_delta",
+                reason="only STOP_LOSS and TAKE_PROFIT orders use triggers",
             )
+            return
 
-        if self.type is OrderType.ICEBERG:
-            if display_volume is None:
-                _fail_validation("display_volume is required")
-            elif volume is not None and not 0 < display_volume < volume:
-                _fail_validation(f"display_volume must be between 0 and volume ({volume}), got {display_volume}")
-        else:
-            _forbid_setter("display_volume", reason="only ICEBERG orders support display_volume")
+        if self.trigger_price is None and self.trailing_delta is None:
+            self._fail("set trigger_price, trailing_delta, or both")
 
+        if self.trigger_price is not None and self.trigger_price <= 0:
+            self._fail(f"trigger_price must be greater than 0, got {self.trigger_price}")
+
+        if self.trailing_delta is not None and self.trailing_delta <= 0:
+            self._fail(f"trailing_delta must be greater than 0, got {self.trailing_delta}")
+
+    def _validate_iceberg(self) -> None:
+        if self.type is not OrderType.ICEBERG:
+            self._forbid("display_volume", reason="only ICEBERG orders support display_volume")
+            return
+
+        if self.display_volume is None:
+            self._fail("display_volume is required")
+
+        if self.volume is not None and not 0 < self.display_volume < self.volume:
+            self._fail(f"display_volume must be between 0 and volume ({self.volume}), got {self.display_volume}")
+
+    def _validate_time_in_force(self) -> None:
         if self.type not in _TIME_IN_FORCE_TYPES:
-            _forbid_setter("time_in_force", reason=f"{self.type.name} orders do not rest in the order book")
-        elif self.type is OrderType.LIMIT_MAKER and self.time_in_force is not OrderTimeInForce.GTC:
-            _fail_validation("LIMIT_MAKER orders require time_in_force=GTC")
+            self._forbid("time_in_force", reason=f"{self.type.name} orders do not rest in the order book")
+            return
+
+        if self.type is OrderType.LIMIT_MAKER and self.time_in_force is not OrderTimeInForce.GTC:
+            self._fail("LIMIT_MAKER orders require time_in_force=GTC")
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize non-null fields to a JSON-compatible dict with flattened instrument keys."""
         result: dict[str, Any] = {}
+
         for f in fields(self):
             value = getattr(self, f.name)
             if value is None:
@@ -216,11 +242,14 @@ class Order:
             if isinstance(value, Instrument):
                 result.update(value.to_dict())
                 continue
+
             if isinstance(value, datetime):
                 value = value.isoformat()
-            elif isinstance(value, OrderType | OrderSide | OrderStatus | OrderTimeInForce):
+            elif isinstance(value, _LooseEnum):
                 value = value.value
+
             result[f.name] = value
+
         return result
 
     @classmethod
@@ -231,20 +260,24 @@ class Order:
 
         known = {f.name for f in fields(cls)}
         values = {k: v for k, v in data.items() if k in known}
+
         # Accept either flattened instrument keys or a nested instrument dict.
         instrument = values.get("instrument", data)
         if isinstance(instrument, dict):
             values["instrument"] = Instrument.from_dict(instrument)
+
         return cls(**values)
 
     def __repr__(self) -> str:
         # Omit unset fields for readability.
         parts = []
+
         for f in fields(self):
             value = getattr(self, f.name)
             if value is None:
                 continue
-            if isinstance(value, OrderType | OrderSide | OrderStatus | OrderTimeInForce):
+
+            if isinstance(value, _LooseEnum):
                 parts.append(f"{f.name}={value.name}")
             elif isinstance(value, datetime):
                 parts.append(f"{f.name}={value.isoformat()}")
@@ -252,4 +285,5 @@ class Order:
                 parts.append(f"{f.name}={value}")
             else:
                 parts.append(f"{f.name}={value!r}")
+
         return f"Order({', '.join(parts)})"

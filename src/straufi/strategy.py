@@ -22,43 +22,48 @@ type Orders = Order | Iterable[Orders]
 _MARKET_TYPES = {OrderType.MARKET, OrderType.STOP_LOSS, OrderType.TAKE_PROFIT}
 
 
-def _locked(order: Order) -> tuple[str, float]:
+def _locked_amount(order: Order) -> tuple[str, float]:
     """Return the asset and remaining amount locked by an open order."""
     if order.side is OrderSide.SELL:
-        return order.base, (order.volume or 0) - (order.volume_traded or 0)
+        remaining = (order.volume or 0) - (order.volume_traded or 0)
+        return order.base, remaining
 
     # Market orders lock quote_volume; limit orders lock limit_price * volume.
-    is_market = order.type in _MARKET_TYPES
-    spent = (order.quote_volume or 0) if is_market else (order.limit_price or 0) * (order.volume or 0)
-    return order.quote, spent - (order.quote_volume_traded or 0)
+    if order.type in _MARKET_TYPES:
+        committed = order.quote_volume or 0
+    else:
+        committed = (order.limit_price or 0) * (order.volume or 0)
+
+    return order.quote, committed - (order.quote_volume_traded or 0)
 
 
-def _flatten(items: Iterable[object], method: str) -> Iterable[Order]:
+def _flatten_orders(items: Iterable[object], method: str) -> Iterator[Order]:
     for item in items:
         if isinstance(item, Order):
             yield item
         elif isinstance(item, Iterable) and not isinstance(item, str | bytes | dict):
-            yield from _flatten(item, method)
+            yield from _flatten_orders(item, method)
         else:
             raise ValidationError(f"{method}() expects Order instances, got {item!r}")
 
 
-def _price(context: "RunContext", asset: str, quote: str, broker: str) -> float | None:
+def _latest_price(context: "RunContext", asset: str, quote: str, broker: str) -> float | None:
     """Return the latest close of `asset` in `quote`, preferring an instrument on `broker`."""
-    candidates = sorted(
-        (
-            instrument
-            for instrument in context.config.instruments.values()
-            if {instrument.base, instrument.quote} == {asset, quote}
-        ),
-        key=lambda instrument: instrument.broker != broker,
-    )
+    candidates = [
+        instrument
+        for instrument in context.config.instruments.values()
+        if {instrument.base, instrument.quote} == {asset, quote}
+    ]
+    candidates.sort(key=lambda instrument: instrument.broker != broker)
+
     for instrument in candidates:
         closes = context.frame(instrument)["close"]
         if closes.empty:
             continue
+
         close = float(closes.iloc[-1])
         return close if instrument.base == asset else 1 / close
+
     return None
 
 
@@ -93,6 +98,7 @@ class Strategy:
         timestamp ascending.
         """
         context = self._require_context("get_df")
+
         if instrument_or_alias is None:
             return context.data.copy()
 
@@ -109,9 +115,11 @@ class Strategy:
         import pandas as pd
 
         context = self._require_context("get_wide")
+
         if column == "instrument" or column not in context.data.columns:
             known = ", ".join(repr(name) for name in context.data.columns if name != "instrument")
             raise ValidationError(f"Unknown column {column!r} in get_wide(). Available columns: {known}")
+
         series = {alias: context.frame(instrument)[column] for alias, instrument in context.config.instruments.items()}
         return pd.DataFrame(series)
 
@@ -129,11 +137,11 @@ class Strategy:
         >>> self.get_budget()["binance"].get("USDT", 0)
         """
         context = self._require_context("get_budget")
-        brokers = {instrument.broker for instrument in context.config.instruments.values()}
+        configured_brokers = {instrument.broker for instrument in context.config.instruments.values()}
 
         result: dict[str, dict[str, float]] = defaultdict(dict)
         for budget in context.budgets:
-            if budget.broker in brokers:
+            if budget.broker in configured_brokers:
                 result[budget.broker][budget.symbol] = budget.amount
 
         return dict(result)
@@ -146,19 +154,22 @@ class Strategy:
         """
         context = self._require_context("get_balances")
         free = self.get_budget()
+
         locked: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
         for order in context.positions:
             if order.broker in free:
-                asset, amount = _locked(order)
+                asset, amount = _locked_amount(order)
                 locked[order.broker][asset] += max(amount, 0.0)
 
-        return {
-            broker: {
-                asset: Balance(free=assets.get(asset, 0.0), locked=locked[broker].get(asset, 0.0))
-                for asset in {**assets, **locked[broker]}
+        balances: dict[str, dict[str, Balance]] = {}
+        for broker, free_assets in free.items():
+            all_assets = set(free_assets) | set(locked[broker])
+            balances[broker] = {
+                asset: Balance(free=free_assets.get(asset, 0.0), locked=locked[broker].get(asset, 0.0))
+                for asset in all_assets
             }
-            for broker, assets in free.items()
-        }
+
+        return balances
 
     def get_holdings(self) -> dict[str, dict[str, float]]:
         """Return total holdings (free + locked in open orders) by broker and symbol, omitting zero balances.
@@ -181,19 +192,24 @@ class Strategy:
         context = self._require_context("get_equity")
         quote = quote.upper()
         holdings = self.get_holdings()
+
         if broker is not None:
-            holdings = {broker.lower(): holdings.get(broker.lower(), {})}
+            broker_key = broker.lower()
+            holdings = {broker_key: holdings.get(broker_key, {})}
 
         total = 0.0
         for holding_broker, assets in holdings.items():
             for asset, amount in assets.items():
-                price = 1.0 if asset == quote else _price(context, asset, quote, holding_broker)
+                price = 1.0 if asset == quote else _latest_price(context, asset, quote, holding_broker)
+
                 if price is None:
                     raise ValidationError(
                         f"Cannot price {asset} in {quote} because no configured instrument trades that pair. "
                         f"Add Instrument({asset!r}, {quote!r}, {holding_broker!r}) to your Config."
                     )
+
                 total += amount * price
+
         return total
 
     def get_open_orders(self) -> list[Order]:
@@ -204,19 +220,21 @@ class Strategy:
     def place_order(self, *orders: Orders) -> list[Order]:
         """Submit one or more orders and return the placed copies."""
         context = self._require_context("place_order")
+        flat = list(_flatten_orders(orders, "place_order"))
 
-        flat = list(_flatten(orders, "place_order"))
         if not flat:
             raise ValidationError("place_order() requires at least one Order")
 
+        configured = context.config.instruments.values()
         placed = []
+
         for order in flat:
             if not order.is_new:
                 raise ValidationError(
                     f"Order already exists (status {order.status}). Create a new Order or call cancel_order()."
                 )
 
-            if order.instrument not in context.config.instruments.values():
+            if order.instrument not in configured:
                 raise ValidationError(f"Cannot place order on {order.instrument} because it is not in your Config")
 
             # Copy so callers can safely reuse their Order object.
@@ -235,19 +253,22 @@ class Strategy:
         Duplicate cancellations are ignored.
         """
         context = self._require_context("cancel_order")
+        flat = list(_flatten_orders(orders, "cancel_order"))
 
-        flat = list(_flatten(orders, "cancel_order"))
         if not flat:
             raise ValidationError("cancel_order() requires at least one Order")
 
         open_ids = {position.id for position in context.positions if position.id is not None}
         canceled_ids = {order.id for order in context.cancellations}
         canceled = []
+
         for order in flat:
             if order.is_new:
                 raise ValidationError("Cannot cancel a new order. Pass orders from get_open_orders().")
+
             if order.id not in open_ids:
                 raise ValidationError(f"{order} is not an open order")
+
             if order.id in canceled_ids:
                 continue
 
@@ -265,9 +286,11 @@ class Strategy:
         """
         context = self._require_context("cancel_all")
         orders = list(context.positions)
+
         if instrument_or_alias is not None:
             instrument = context.config.resolve_instrument(instrument_or_alias)
             orders = [order for order in orders if order.instrument == instrument]
+
         return self.cancel_order(orders) if orders else []
 
     def instruments(self) -> Iterator[tuple[str, Instrument]]:

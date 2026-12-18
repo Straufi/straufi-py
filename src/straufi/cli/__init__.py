@@ -60,7 +60,7 @@ def main() -> None:
     app()
 
 
-def _version_cb(value: bool) -> None:
+def _version_callback(value: bool) -> None:
     if value:
         from .. import __version__
 
@@ -69,9 +69,9 @@ def _version_cb(value: bool) -> None:
 
 
 @app.callback()
-def _root(
+def _setup(
     version: Annotated[
-        bool, typer.Option("--version", "-v", callback=_version_cb, is_eager=True, help="Show version and exit.")
+        bool, typer.Option("--version", "-v", callback=_version_callback, is_eager=True, help="Show version and exit.")
     ] = False,
 ) -> None:
     ui.reset()
@@ -103,12 +103,8 @@ def init(
         Path, typer.Argument(help="Target directory for the new project (defaults to current directory).")
     ] = Path("."),
     name: Annotated[str | None, typer.Option(help="Strategy name (defaults to directory name).")] = None,
-    mode: Annotated[StrategyMode, typer.Option(help="Trading mode (paper or live).")] = (
-        StrategyMode.PAPER
-    ),
-    install: Annotated[
-        bool, typer.Option(help="Create a virtual environment and install dependencies.")
-    ] = True,
+    mode: Annotated[StrategyMode, typer.Option(help="Trading mode (paper or live).")] = (StrategyMode.PAPER),
+    install: Annotated[bool, typer.Option(help="Create a virtual environment and install dependencies.")] = True,
     git: Annotated[bool, typer.Option(help="Initialize a git repository and make an initial commit.")] = True,
     json_output: JsonOption = False,
 ) -> None:
@@ -226,9 +222,7 @@ def deploy(
         str | None, typer.Option("--build", metavar="ID", help="Build ID to deploy (defaults to latest).")
     ] = None,
     budget: BudgetOption = None,
-    yes: Annotated[
-        bool, typer.Option("--yes", "-y", help="Skip confirmation when deploying a live strategy.")
-    ] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip confirmation when deploying a live strategy.")] = False,
     json_output: JsonOption = False,
 ) -> None:
     """Deploy a build and start running it, or open the deploy page in your browser if no options are passed."""

@@ -50,7 +50,9 @@ class Credentials:
     @property
     def expires_soon(self) -> bool:
         exp = self._claims.get("exp")
-        return not isinstance(exp, int | float) or datetime.fromtimestamp(exp, UTC) - datetime.now(UTC) < REFRESH_MARGIN
+        if not isinstance(exp, int | float):
+            return True
+        return datetime.fromtimestamp(exp, UTC) - datetime.now(UTC) < REFRESH_MARGIN
 
     @property
     def email(self) -> str | None:
@@ -62,15 +64,24 @@ class Credentials:
         """Decode JWT payload claims without verifying the signature."""
         try:
             payload = (self.access_token or "").split(".")[1]
-            claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+            padded = payload + "=" * (-len(payload) % 4)
+            claims = json.loads(base64.urlsafe_b64decode(padded))
             return claims if isinstance(claims, dict) else {}
         except (IndexError, ValueError):
             return {}
 
 
+def _write_private_file(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")  # Created with 0600
+    with os.fdopen(fd, "w") as f:
+        f.write(content)
+    os.replace(temporary, path)
+
+
 def save(credentials: Credentials) -> Credentials:
     """Save credentials to the configured storage, falling back to credentials.json if keyring fails."""
-    login = {
+    payload = {
         "refresh_token": credentials.refresh_token,
         "refresh_token_expires_at": credentials.refresh_token_expires_at.isoformat(),
         "logged_in_at": credentials.logged_in_at.isoformat(),
@@ -79,21 +90,13 @@ def save(credentials: Credentials) -> Credentials:
 
     # Store as two keyring entries to stay under Windows' ~1280-char limit per secret.
     # Write the refresh token first so a crash between writes can still recover via refresh.
-    if credentials.storage == Storage.KEYRING and keyring.set(json.dumps(login), credentials.access_token or ""):
+    if credentials.storage == Storage.KEYRING and keyring.set(json.dumps(payload), credentials.access_token or ""):
         path.unlink(missing_ok=True)
-    else:
-        credentials.storage = Storage.FILE
-        keyring.delete()  # Remove any partial keyring entries.
+        return credentials
 
-        path.parent.mkdir(parents=True, exist_ok=True)
-        content = json.dumps({**login, "access_token": credentials.access_token})
-
-        fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")  # Created with 0600
-        with os.fdopen(fd, "w") as f:
-            f.write(content)
-
-        os.replace(temporary, path)
-
+    credentials.storage = Storage.FILE
+    keyring.delete()  # Remove any partial keyring entries.
+    _write_private_file(path, json.dumps({**payload, "access_token": credentials.access_token}))
     return credentials
 
 
@@ -102,9 +105,8 @@ def remove() -> None:
     credentials_path().unlink(missing_ok=True)
 
 
-def load_from_store() -> Credentials | None:
+def load() -> Credentials | None:
     """Load credentials from credentials.json if present, otherwise from the system keyring."""
-    storage: Storage
     try:
         if credentials_path().exists():
             data = json.loads(credentials_path().read_text())
@@ -115,6 +117,7 @@ def load_from_store() -> Credentials | None:
             storage = Storage.KEYRING
         else:
             return None
+
         return Credentials(
             access_token=data["access_token"],
             refresh_token=data["refresh_token"],
@@ -126,11 +129,20 @@ def load_from_store() -> Credentials | None:
         return None
 
 
+def load_or_none() -> Credentials | None:
+    """Load credentials, returning None if they cannot be read."""
+    try:
+        return load()
+    except CredentialsError:
+        return None
+
+
 @contextmanager
-def lock_refresh_token() -> Generator[None]:
+def lock() -> Generator[None]:
     """Acquire an exclusive file lock around credential reads, refreshes, and writes."""
     path = config_dir() / "credentials.lock"
     path.parent.mkdir(parents=True, exist_ok=True)
+
     with open(path, "a+b") as f:
         if sys.platform == "win32":
             import msvcrt
@@ -150,11 +162,3 @@ def lock_refresh_token() -> Generator[None]:
                 yield
             finally:
                 fcntl.flock(f, fcntl.LOCK_UN)
-
-
-def load_or_none() -> Credentials | None:
-    """Load credentials, returning None if they cannot be read."""
-    try:
-        return load_from_store()
-    except CredentialsError:
-        return None

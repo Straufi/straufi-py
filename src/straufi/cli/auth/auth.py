@@ -15,14 +15,14 @@ def access_token() -> str | None:
     if token := os.environ.get("STRAUFI_TOKEN", "").strip():
         return token
 
-    creds = credentials.load_from_store()
+    creds = credentials.load()
     if creds is None or not creds.expires_soon:
         return creds and creds.access_token
 
     # Serialize token refreshes across processes because refresh tokens are single-use.
-    with credentials.lock_refresh_token():
+    with credentials.lock():
         # Re-read in case another process already refreshed or logged out.
-        creds = credentials.load_from_store()
+        creds = credentials.load()
         if creds is None or not creds.expires_soon:
             return creds and creds.access_token
 
@@ -49,14 +49,15 @@ def access_token() -> str | None:
 
 def login(tokens: api.Tokens) -> tuple[credentials.Credentials, credentials.Credentials | None]:
     """Save new credentials and return `(new, previous)` so the caller can revoke the old session."""
-    with credentials.lock_refresh_token():
+    with credentials.lock():
         previous = credentials.load_or_none()
-        return credentials.save(credentials.Credentials.from_tokens(tokens)), previous
+        saved = credentials.save(credentials.Credentials.from_tokens(tokens))
+        return saved, previous
 
 
 def logout() -> credentials.Credentials | None:
     """Delete stored credentials and return them so the caller can revoke the session."""
-    with credentials.lock_refresh_token():
+    with credentials.lock():
         previous = credentials.load_or_none()
         credentials.remove()
         return previous

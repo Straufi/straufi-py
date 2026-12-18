@@ -28,12 +28,13 @@ def number(value: object, field: str, *, positive: bool = False) -> float:
         raise ValidationError(f"{field} must be a number, got {value!r}")
 
     result = float(value)
+
     if math.isnan(result):
-        raise ValidationError(
-            f"{field} is NaN. Check for missing indicator warmup values before using them."
-        )
+        raise ValidationError(f"{field} is NaN. Check for missing indicator warmup values before using them.")
+
     if math.isinf(result):
         raise ValidationError(f"{field} must be a finite number, got {result}")
+
     if positive and result <= 0:
         raise ValidationError(f"{field} must be greater than 0, got {result}")
 

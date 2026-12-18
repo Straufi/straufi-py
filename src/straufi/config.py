@@ -61,31 +61,35 @@ class Config:
         self.lookback = checks.positive_int(self.lookback, "Config lookback")
         self.interval = timedelta(minutes=durations.to_minutes(self.interval, "interval"))
         self.frequency = Frequency.parse(self.frequency)
+
         if isinstance(self.frequency, Every) and timedelta(minutes=self.frequency.minutes) % self.interval:
+            candle_size = durations.format_minutes(self.interval // timedelta(minutes=1))
             raise ValidationError(
-                f"frequency must be a multiple of interval ({self.frequency!r} cannot run on"
-                f" {durations.format_minutes(self.interval // timedelta(minutes=1))} candles)"
+                f"frequency must be a multiple of interval ({self.frequency!r} cannot run on {candle_size} candles)"
             )
-        self.instruments = self._check_instruments(self.instruments)
-        self.indicators = self._check_indicators({} if self.indicators is None else self.indicators)
+
+        self.instruments = self._validate_instruments(self.instruments)
+        self.indicators = self._validate_indicators({} if self.indicators is None else self.indicators)
 
     @staticmethod
-    def _check_instruments(value: object) -> dict[str, Instrument]:
+    def _validate_instruments(value: object) -> dict[str, Instrument]:
         if not isinstance(value, Mapping):
             raise ValidationError('instruments must be a dict like {"pepe": Instrument("PEPE", "USDT", "binance")}')
 
         result: dict[str, Instrument] = {}
-        for name, instrument in value.items():
-            name = checks.text(name, "Instrument name")
+        seen: dict[Instrument, str] = {}
+
+        for alias, instrument in value.items():
+            alias = checks.text(alias, "Instrument name")
 
             if not isinstance(instrument, Instrument):
-                raise ValidationError(f"instruments[{name!r}] must be an Instrument(...), got {instrument!r}")
+                raise ValidationError(f"instruments[{alias!r}] must be an Instrument(...), got {instrument!r}")
 
-            for other_name, other in result.items():
-                if other == instrument:
-                    raise ValidationError(f"{instrument} is listed twice under {other_name!r} and {name!r}")
+            if instrument in seen:
+                raise ValidationError(f"{instrument} is listed twice under {seen[instrument]!r} and {alias!r}")
 
-            result[name] = instrument
+            seen[instrument] = alias
+            result[alias] = instrument
 
         if not result:
             raise ValidationError("instruments cannot be empty")
@@ -93,14 +97,16 @@ class Config:
         return result
 
     @staticmethod
-    def _check_indicators(value: object) -> dict[str, Indicator]:
+    def _validate_indicators(value: object) -> dict[str, Indicator]:
         if not isinstance(value, Mapping):
             raise ValidationError('indicators must be a dict like {"rsi14": RSI(period=14)}')
 
         result: dict[str, Indicator] = {}
         column_owners: dict[str, str] = {}
+
         for key, indicator in value.items():
             key = checks.text(key, "Indicator name")
+
             if isinstance(indicator, type) and issubclass(indicator, Indicator):
                 raise ValidationError(
                     f"indicators[{key!r}] must be an instance, not a class. Did you forget the parentheses?"
@@ -115,16 +121,22 @@ class Config:
             for column in indicator.columns(key).values():
                 if column in RESERVED_COLUMNS:
                     raise ValidationError(f"Indicator column name {column!r} is reserved; choose another name")
+
                 if column in column_owners:
                     raise ValidationError(
                         f"Indicators {column_owners[column]!r} and {key!r} both produce column {column!r};"
                         " rename one of them"
                     )
+
                 column_owners[column] = key
 
             result[key] = indicator
 
         return result
+
+    def _unknown_instrument_error(self, alias: str) -> ValidationError:
+        known = ", ".join(repr(name) for name in self.instruments)
+        return ValidationError(f"Unknown instrument {alias!r}. Configured instruments: {known}")
 
     def resolve_instrument_alias(self, instrument: "str | Instrument") -> str:
         """Return the alias for an instrument or verify an existing alias."""
@@ -138,23 +150,20 @@ class Config:
         if instrument in self.instruments:
             return instrument
 
-        known = ", ".join(repr(alias) for alias in self.instruments)
-        raise ValidationError(f"Unknown instrument {instrument!r}. Configured instruments: {known}")
+        raise self._unknown_instrument_error(instrument)
 
     def resolve_instrument(self, instrument_alias: "str | Instrument") -> Instrument:
         """Return the `Instrument` for an alias or verify an existing `Instrument`."""
         if isinstance(instrument_alias, Instrument):
-            instrument = instrument_alias
-            if instrument in self.instruments.values():
-                return instrument
+            if instrument_alias in self.instruments.values():
+                return instrument_alias
 
-            raise ValidationError(f"{instrument} is not in your instruments")
+            raise ValidationError(f"{instrument_alias} is not in your instruments")
 
         if instrument_alias in self.instruments:
             return self.instruments[instrument_alias]
 
-        known = ", ".join(repr(alias) for alias in self.instruments)
-        raise ValidationError(f"Unknown instrument {instrument_alias!r}. Configured instruments: {known}")
+        raise self._unknown_instrument_error(instrument_alias)
 
     def indicator_columns(self) -> dict[str, dict[str, str]]:
         """Map each indicator alias to its output column names."""

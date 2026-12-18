@@ -13,23 +13,41 @@ from ..api import get_webapp_url
 from ..api.client import StrategyMode, StraufiClient
 from ..local import environment, git
 
+_TEMPLATE_FILES = (
+    ("pyproject.toml.tmpl", "pyproject.toml"),
+    ("README.md.tmpl", "README.md"),
+    ("AGENTS.md.tmpl", "AGENTS.md"),
+    ("strategy.py.tmpl", "strategy.py"),
+    ("gitignore.tmpl", ".gitignore"),
+)
 
-def _get_project_name(directory: str) -> str:
+
+def _slugify_project_name(directory: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", directory.lower()).strip("-") or "strategy"
 
 
-def _get_class_name(directory: str) -> str:
+def _to_class_name(directory: str) -> str:
     name = "".join(word.capitalize() for word in re.split(r"[^A-Za-z0-9]+", directory) if word)
     if not name or name[0].isdigit():
         name = "Strategy" + name
     return name
 
 
-def _create_repository(path: Path) -> bool:
+def _write_templates(path: Path, variables: dict[str, str]) -> None:
+    templates = resources.files(__package__) / ".." / "templates"
+    path.mkdir(parents=True, exist_ok=True)
+
+    for template_name, target_name in _TEMPLATE_FILES:
+        content = Template((templates / template_name).read_text()).substitute(variables)
+        (path / target_name).write_text(content)
+
+
+def _init_git_repo(path: Path) -> bool:
     """Initialize a git repository and make an initial commit. Returns True if committed."""
     if not git.is_available():
         ui.warning("git is not installed; skipping repository setup.")
         return False
+
     if git.is_inside_repository(path):
         ui.info(f"{path} is already inside a git repository; skipping git init.")
         return False
@@ -39,6 +57,7 @@ def _create_repository(path: Path) -> bool:
     except git.GitError as e:
         ui.warning(str(e))
         return False
+
     try:
         git.commit_all(path, "Initial commit")
     except git.GitError as e:
@@ -49,7 +68,7 @@ def _create_repository(path: Path) -> bool:
     return True
 
 
-def _get_cd_target(path: Path) -> str | None:
+def _relative_cd_path(path: Path) -> str | None:
     """Return a relative path for `cd`, or None if already in `path`."""
     if path == Path.cwd().resolve():
         return None
@@ -73,30 +92,23 @@ def run(
     with ui.spinner("Creating strategy"):
         strategy = StraufiClient().create_strategy(name or path.name, mode)
 
-    variables = {
-        "project_name": _get_project_name(path.name),
-        "class_name": _get_class_name(path.name),
-        "strategy_id": strategy["id"],
-        "straufi_version": __version__,
-    }
-    templates = resources.files(__package__) / ".." / "templates"
-    path.mkdir(parents=True, exist_ok=True)
-    for template, target in [
-        ("pyproject.toml.tmpl", "pyproject.toml"),
-        ("README.md.tmpl", "README.md"),
-        ("AGENTS.md.tmpl", "AGENTS.md"),
-        ("strategy.py.tmpl", "strategy.py"),
-        ("gitignore.tmpl", ".gitignore"),
-    ]:
-        content = Template((templates / template).read_text()).substitute(variables)
-        (path / target).write_text(content)
+    _write_templates(
+        path,
+        {
+            "project_name": _slugify_project_name(path.name),
+            "class_name": _to_class_name(path.name),
+            "strategy_id": strategy["id"],
+            "straufi_version": __version__,
+        },
+    )
 
     url = f"{get_webapp_url()}/strategies/{strategy['id']}"
     ui.success(f"Created strategy {strategy['displayName']} ({mode}) in {path}")
     ui.info(f"View at {url}")
 
-    run = "straufi"
+    run_prefix = "straufi"
     install_error: environment.SetupError | None = None
+
     if install:
         manager = environment.detect_manager()
         try:
@@ -108,20 +120,27 @@ def run(
             ui.info("Created the project, but you'll need to install its dependencies manually.")
         else:
             ui.success("Created virtual environment in .venv")
-            run = environment.run_hint(manager)
+            run_prefix = environment.run_hint(manager)
 
     # Commit after installing so the lockfile is included.
-    committed = _create_repository(path) if create_repository else False
+    committed = _init_git_repo(path) if create_repository else False
 
-    output = {"strategy": strategy, "url": url, "path": str(path), "installed": install, "committed": committed}
+    output = {
+        "strategy": strategy,
+        "url": url,
+        "path": str(path),
+        "installed": install and install_error is None,
+        "committed": committed,
+    }
+
     if install_error:
-        ui.result({**output, "installed": False, "error": {"message": str(install_error)}})
+        ui.result({**output, "error": {"message": str(install_error)}})
         raise typer.Exit(1)
 
     ui.result(output)
     ui.info("\nNext steps:")
-    if cd_target := _get_cd_target(path):
+    if cd_target := _relative_cd_path(path):
         ui.info(f"  cd {cd_target}")
     ui.info("  Edit strategy.py")
-    ui.info(f"  {run} build")
-    ui.info(f"  {run} backtest")
+    ui.info(f"  {run_prefix} build")
+    ui.info(f"  {run_prefix} backtest")

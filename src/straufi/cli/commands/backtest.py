@@ -9,10 +9,13 @@ from ...lib.errors import StraufiError
 from .. import ui
 from ..api import StraufiClient, get_webapp_url
 from ..local import project
-from ..models import Backtest, Metrics, Simulation, SimulationStatus
+from ..models import Backtest, InstrumentInfo, Metrics, Simulation, SimulationStatus
 from ._common import get_build, open_webapp, parse_budget, parse_date
 
 POLL_SECONDS = 3.0
+
+_METRIC_SERIES = ("portfolioValue", "buyAndHold", "pnl", "fees")
+"""Large per-tick metric series omitted in --summary output."""
 
 
 def run(
@@ -25,6 +28,7 @@ def run(
 ) -> None:
     """Start a backtest, or open the backtest page in the browser if no options were given."""
     found = project.find_project(path)
+
     if start is None and end is None and not budget and build_id is None and not wait:
         open_webapp(found, "backtests/new")
         return
@@ -35,15 +39,19 @@ def run(
             f"Missing required options: {', '.join(missing)}. "
             "Pass --start, --end, and --budget, or run `straufi backtest` with no options to open the web page."
         )
-    start_date, end_date = parse_date(start, "--start"), parse_date(end, "--end")
+
+    start_date = parse_date(start, "--start")
+    end_date = parse_date(end, "--end")
     if start_date >= end_date:
         raise StraufiError("--end must be after --start.")
-    parsed_budget = parse_budget(budget)
 
+    parsed_budget = parse_budget(budget)
     client = StraufiClient()
+
     with ui.spinner("Starting backtest"):
         build = get_build(client, found, build_id)
         backtest = client.create_backtest(build["id"], start_date, end_date, parsed_budget)
+
     ui.success(
         f"Started backtest {backtest['id']} on build {build['id']} "
         f"({ui.format_time(backtest['startDate'])} to {ui.format_time(backtest['endDate'])})"
@@ -51,51 +59,58 @@ def run(
 
     if not wait:
         ui.info(f"View at {_webapp_url(backtest)} or run `straufi backtest show {backtest['id']}`")
-        ui.result(_result(backtest, client.list_simulations(backtest["id"])))
+        ui.result(_build_json_result(backtest, client.list_simulations(backtest["id"])))
         return
 
-    backtest, simulations = _wait(client, backtest)
-    _show(backtest, simulations)
-    ui.result(_result(backtest, simulations))
+    backtest, simulations = _wait_and_cancel_on_interrupt(client, backtest)
+    _render_backtest(backtest, simulations)
+    ui.result(_build_json_result(backtest, simulations))
+
     if (status := get_status(simulations)) != SimulationStatus.COMPLETED:
-        ui.error(f"Backtest {backtest['id']} {status}{_failure(simulations)}")
+        ui.error(f"Backtest {backtest['id']} {status}{_format_failure(simulations)}")
         raise typer.Exit(1)
 
 
-def _wait(client: StraufiClient, backtest: Backtest) -> tuple[Backtest, list[Simulation]]:
+def _wait_and_cancel_on_interrupt(client: StraufiClient, backtest: Backtest) -> tuple[Backtest, list[Simulation]]:
     try:
-        simulations = _wait_for(client, [backtest["id"]])[backtest["id"]]
+        simulations = _poll_until_finished(client, [backtest["id"]])[backtest["id"]]
     except KeyboardInterrupt:
         client.cancel_backtest(backtest["id"])
         ui.warning(f"Canceled backtest {backtest['id']}")
         raise typer.Exit(130) from None
+
     return client.get_backtest(backtest["id"]), simulations
 
 
-def _wait_for(client: StraufiClient, backtest_ids: list[str]) -> dict[str, list[Simulation]]:
+def _poll_until_finished(client: StraufiClient, backtest_ids: list[str]) -> dict[str, list[Simulation]]:
     """Poll backtests until all finish and return their simulations."""
     started = time.monotonic()
     results: dict[str, list[Simulation]] = {}
     pending = list(backtest_ids)
+
     with ui.spinner("Waiting for a simulator") as update:
         while True:
             for backtest_id in pending:
                 results[backtest_id] = client.list_simulations(backtest_id)
+
             pending = [backtest_id for backtest_id in pending if not _is_finished(results[backtest_id])]
             if not pending:
                 break
 
             elapsed = ui.format_duration(time.monotonic() - started)
-            everything = [simulation for simulations in results.values() for simulation in simulations]
-            if get_status(everything) == SimulationStatus.CREATED:
+            all_simulations = [sim for sims in results.values() for sim in sims]
+
+            if get_status(all_simulations) == SimulationStatus.CREATED:
                 update(f"Waiting for a simulator ({elapsed})")
             else:
-                finished = "" if len(backtest_ids) == 1 else f", {len(backtest_ids) - len(pending)} finished"
-                update(f"Backtesting{finished}, {_progress(everything):.0%} done ({elapsed})")
+                done_count = len(backtest_ids) - len(pending)
+                suffix = "" if len(backtest_ids) == 1 else f", {done_count} finished"
+                update(f"Backtesting{suffix}, {_average_progress(all_simulations):.0%} done ({elapsed})")
+
             time.sleep(POLL_SECONDS)
 
-    what = "Backtest" if len(backtest_ids) == 1 else f"{len(backtest_ids)} backtests"
-    ui.success(f"{what} finished in {ui.format_duration(time.monotonic() - started)}")
+    label = "Backtest" if len(backtest_ids) == 1 else f"{len(backtest_ids)} backtests"
+    ui.success(f"{label} finished in {ui.format_duration(time.monotonic() - started)}")
     return results
 
 
@@ -104,24 +119,32 @@ def wait(backtest_ids: list[str], summary: bool) -> None:
     client = StraufiClient()
 
     try:
-        results = _wait_for(client, backtest_ids)
+        results = _poll_until_finished(client, backtest_ids)
     except KeyboardInterrupt:
         ui.warning("Stopped waiting. Backtests are still running; use `straufi backtest cancel <id>` to stop one.")
         raise typer.Exit(130) from None
 
-    shown, failed = [], []
+    shown = []
+    failed = []
+
     for backtest_id in backtest_ids:
-        backtest, simulations = client.get_backtest(backtest_id), results[backtest_id]
+        backtest = client.get_backtest(backtest_id)
+        simulations = results[backtest_id]
+
         if len(backtest_ids) > 1:
             ui.info("")
-        _show(backtest, simulations, trades=not summary)
-        shown.append(_result(backtest, simulations, summary))
+
+        _render_backtest(backtest, simulations, include_trades=not summary)
+        shown.append(_build_json_result(backtest, simulations, summary))
+
         if (status := get_status(simulations)) != SimulationStatus.COMPLETED:
-            failed.append(f"Backtest {backtest_id} {status}{_failure(simulations)}")
+            failed.append(f"Backtest {backtest_id} {status}{_format_failure(simulations)}")
 
     ui.result({"backtests": shown})
+
     for message in failed:
         ui.error(message)
+
     if failed:
         raise typer.Exit(1)
 
@@ -134,10 +157,11 @@ def list_backtests(path: Path, limit: int, status: SimulationStatus | None = Non
 
     statuses: dict[str, SimulationStatus] = {}
     if status is not None:
-        # Status lives on simulations, so only fetch simulations for backtests that match finished state.
+        # Status lives on simulations, so only fetch simulations for backtests matching the finished state.
         for backtest in backtests:
             if ("finishedAt" in backtest) == status.is_finished:
                 statuses[backtest["id"]] = get_status(client.list_simulations(backtest["id"]))
+
         backtests = [backtest for backtest in backtests if statuses.get(backtest["id"]) == status]
 
     if not backtests:
@@ -146,18 +170,24 @@ def list_backtests(path: Path, limit: int, status: SimulationStatus | None = Non
         else:
             ui.info(f"No {status} backtests found in the last {limit} runs.")
     else:
-        ui.table(
-            ["Backtest", "Period", "Finished", *(["Status"] if status else [])],
-            [
-                [
-                    backtest["id"],
-                    f"{_day(backtest['startDate'])} → {_day(backtest['endDate'])}",
-                    ui.format_time(backtest.get("finishedAt")) if backtest.get("finishedAt") else "not yet",
-                    *([str(statuses[backtest["id"]])] if status else []),
-                ]
-                for backtest in backtests
-            ],
-        )
+        columns = ["Backtest", "Period", "Finished"]
+        if status:
+            columns.append("Status")
+
+        rows = []
+        for backtest in backtests:
+            finished_at = backtest.get("finishedAt")
+            row = [
+                backtest["id"],
+                f"{_format_date(backtest['startDate'])} → {_format_date(backtest['endDate'])}",
+                ui.format_time(finished_at) if finished_at else "not yet",
+            ]
+            if status:
+                row.append(str(statuses[backtest["id"]]))
+            rows.append(row)
+
+        ui.table(columns, rows)
+
     ui.result({"backtests": backtests})
 
 
@@ -165,26 +195,32 @@ def show(backtest_id: str, summary: bool = False) -> None:
     client = StraufiClient()
     backtest = client.get_backtest(backtest_id)
     simulations = client.list_simulations(backtest_id)
-    _show(backtest, simulations, trades=not summary)
-    ui.result(_result(backtest, simulations, summary))
+
+    _render_backtest(backtest, simulations, include_trades=not summary)
+    ui.result(_build_json_result(backtest, simulations, summary))
 
 
 def logs(backtest_id: str, sources: Collection[str]) -> None:
     """Print simulation logs for a backtest using simulated timestamps."""
     client = StraufiClient()
-    simulations = sorted(client.list_simulations(backtest_id), key=lambda simulation: simulation["createdAt"])
+    simulations = sorted(client.list_simulations(backtest_id), key=lambda sim: sim["createdAt"])
     shown: list[dict[str, Any]] = []
+
     for simulation in simulations:
         if len(simulations) > 1:
             ui.info(f"Simulation {simulation['id']} ({ui.format_budget(simulation['budget'])}):")
-        for log in client.list_simulation_logs(simulation["id"]):
-            if sources and log["source"] not in sources:
+
+        for entry in client.list_simulation_logs(simulation["id"]):
+            if sources and entry["source"] not in sources:
                 continue
-            ui.log(ui.format_utc(log["ts"]), log["source"], log["message"])
-            shown.append({"simulationId": simulation["id"], **log})
+
+            ui.log(ui.format_utc(entry["ts"]), entry["source"], entry["message"])
+            shown.append({"simulationId": simulation["id"], **entry})
 
     if not shown:
-        ui.info("No logs found" + (f" for {', '.join(sources)}." if sources else "."))
+        suffix = f" for {', '.join(sources)}." if sources else "."
+        ui.info(f"No logs found{suffix}")
+
     ui.result({"logs": shown})
 
 
@@ -192,19 +228,23 @@ def cancel(backtest_id: str) -> None:
     client = StraufiClient()
     backtest = client.cancel_backtest(backtest_id)
     simulations = client.list_simulations(backtest_id)
+
     ui.success(f"Canceled backtest {backtest_id}")
-    ui.result(_result(backtest, simulations))
+    ui.result(_build_json_result(backtest, simulations))
 
 
 def get_status(simulations: list[Simulation]) -> SimulationStatus:
     """Derive an aggregate status across simulations, preferring active or error states."""
     statuses = {simulation["status"] for simulation in simulations}
+
     for status in (SimulationStatus.RUNNING, SimulationStatus.CREATED):
         if status in statuses:
             return status
+
     for status in (SimulationStatus.FAILED, SimulationStatus.CANCELED):
         if status in statuses:
             return status
+
     return SimulationStatus.COMPLETED if statuses else SimulationStatus.CREATED
 
 
@@ -212,40 +252,38 @@ def _is_finished(simulations: list[Simulation]) -> bool:
     return bool(simulations) and all(SimulationStatus(s["status"]).is_finished for s in simulations)
 
 
-def _progress(simulations: list[Simulation]) -> float:
+def _average_progress(simulations: list[Simulation]) -> float:
     return sum(simulation["progress"] for simulation in simulations) / max(1, len(simulations))
 
 
-def _failure(simulations: list[Simulation]) -> str:
+def _format_failure(simulations: list[Simulation]) -> str:
     for simulation in simulations:
         if reason := simulation.get("failureMessage") or simulation.get("failureReason"):
             return f": {reason}"
     return ""
 
 
-_SERIES = ("portfolioValue", "buyAndHold", "pnl", "fees")
-"""Large per-tick metric series omitted in --summary output."""
+def _build_json_result(backtest: Backtest, simulations: list[Simulation], summary: bool = False) -> dict[str, Any]:
+    output_simulations = [_summarize_simulation(sim) for sim in simulations] if summary else simulations
+    return {"backtest": backtest, "status": get_status(simulations), "simulations": output_simulations}
 
 
-def _result(backtest: Backtest, simulations: list[Simulation], summary: bool = False) -> dict[str, Any]:
-    if summary:
-        simulations = [_summarize(simulation) for simulation in simulations]
-    return {"backtest": backtest, "status": get_status(simulations), "simulations": simulations}
-
-
-def _summarize(simulation: Simulation) -> Any:
+def _summarize_simulation(simulation: Simulation) -> Any:
     """Replace raw metric time series with summary figures."""
-    if not (metrics := simulation.get("metrics")):
+    metrics = simulation.get("metrics")
+    if not metrics:
         return simulation
+
     values = [point["values"]["value"] for point in metrics["portfolioValue"]]
     trades = [point["values"]["value"] for point in metrics["pnl"]]
+
     figures = {
         "startValue": values[0] if values else None,
         "finalValue": values[-1] if values else None,
         "trades": len(trades),
         "tradesWon": sum(1 for pnl in trades if pnl > 0),
     }
-    kept = {key: value for key, value in metrics.items() if key not in _SERIES}
+    kept = {key: value for key, value in metrics.items() if key not in _METRIC_SERIES}
     return {**simulation, "metrics": {**kept, **figures}}
 
 
@@ -253,22 +291,26 @@ def _webapp_url(backtest: Backtest) -> str:
     return f"{get_webapp_url()}/strategies/{backtest['strategyId']}/backtests/{backtest['id']}"
 
 
-def _day(value: str) -> str:
+def _format_instrument(info: InstrumentInfo) -> str:
+    return f"{info['base']}/{info['quote']} on {info['broker']}"
+
+
+def _format_date(value: str) -> str:
     return ui.format_utc(value).split(" ")[0]
 
 
-def _percent(fraction: float | None) -> str:
+def _format_percent(fraction: float | None) -> str:
     """Format a fraction as a percentage, switching to scientific notation past 1,000,000%."""
     if fraction is None:
         return "-"
     return f"{fraction:+.2%}" if abs(fraction) < 1e4 else f"{fraction * 100:+.2e}%"
 
 
-def _ratio(value: float | None) -> str:
+def _format_ratio(value: float | None) -> str:
     return "-" if value is None else f"{value:.2f}"
 
 
-def _duration(ms: float) -> str:
+def _format_duration_ms(ms: float) -> str:
     for unit, unit_ms in (("day", 86_400_000), ("hour", 3_600_000)):
         if ms >= unit_ms:
             count = ms / unit_ms
@@ -276,75 +318,95 @@ def _duration(ms: float) -> str:
     return f"{ms / 60_000:.3g} minutes"
 
 
-def _metrics(metrics: Metrics) -> dict[str, str]:
+def _format_metrics(metrics: Metrics) -> dict[str, str]:
     """Format summary metrics for display."""
     trades = [trade["values"]["value"] for trade in metrics["pnl"]]
     wins = sum(1 for pnl in trades if pnl > 0)
-    rows = {}
+    rows: dict[str, str] = {}
+
     if values := [point["values"]["value"] for point in metrics["portfolioValue"]]:
         rows["Final value"] = f"{values[-1]:,.2f} USD, from {values[0]:,.2f} USD"
-    rows["Return"] = f"{_percent(metrics['totalReturn'])}, {_percent(metrics['buyAndHoldReturn'])} with buy and hold"
-    rows["CAGR"] = _percent(metrics.get("cagr"))
+
+    rows["Return"] = (
+        f"{_format_percent(metrics['totalReturn'])}, {_format_percent(metrics['buyAndHoldReturn'])} with buy and hold"
+    )
+    rows["CAGR"] = _format_percent(metrics.get("cagr"))
     rows["Volatility"] = f"{metrics['volatility']:.2%}"
-    rows["Sharpe ratio"] = _ratio(metrics["sharpeRatio"])
-    rows["Sortino ratio"] = _ratio(metrics.get("sortinoRatio"))
-    rows["Calmar ratio"] = _ratio(metrics.get("calmarRatio"))
-    rows["Max drawdown"] = f"{-metrics['maxDrawdown']:.2%}"
+    rows["Sharpe ratio"] = _format_ratio(metrics["sharpeRatio"])
+    rows["Sortino ratio"] = _format_ratio(metrics.get("sortinoRatio"))
+    rows["Calmar ratio"] = _format_ratio(metrics.get("calmarRatio"))
+
+    drawdown = f"{-metrics['maxDrawdown']:.2%}"
     if duration := metrics["maxDrawdownDurationMs"]:
-        rows["Max drawdown"] += f", longest one lasted {_duration(duration)}"
+        drawdown += f", longest one lasted {_format_duration_ms(duration)}"
+    rows["Max drawdown"] = drawdown
+
     rows["Time in market"] = f"{metrics['timeInMarket']:.0%}"
     rows["Turnover"] = f"{metrics['turnover']:.2f}x"
     rows["PnL"] = f"{sum(trades):+,.2f} USD"
     rows["Fees"] = f"{metrics['totalFees']:,.2f} USD"
     rows["Trades"] = f"{len(trades)}, {wins / len(trades):.0%} won" if trades else "0"
+
     average = metrics.get("averageTrade")
     rows["Average trade"] = "-" if average is None else f"{average:+,.2f} USD"
-    rows["Profit factor"] = _ratio(metrics.get("profitFactor"))
+    rows["Profit factor"] = _format_ratio(metrics.get("profitFactor"))
+
     return rows
 
 
-def _show(backtest: Backtest, simulations: list[Simulation], trades: bool = True) -> None:
+def _render_backtest(backtest: Backtest, simulations: list[Simulation], include_trades: bool = True) -> None:
     status = get_status(simulations)
-    instruments = [f"{i['base']}/{i['quote']} on {i['broker']}" for i in backtest["instruments"]]
+    instruments = [_format_instrument(info) for info in backtest["instruments"]]
+    status_text = f"{status}, {_average_progress(simulations):.0%} done" if not status.is_finished else status
+
     ui.details(
         {
             "Backtest": backtest["id"],
             "Build": backtest["buildId"],
             "Period": f"{ui.format_utc(backtest['startDate'])} → {ui.format_utc(backtest['endDate'])} UTC",
             "Instruments": ", ".join(instruments) or "-",
-            "Status": f"{status}, {_progress(simulations):.0%} done" if not status.is_finished else status,
+            "Status": status_text,
             "Created": ui.format_time(backtest["createdAt"]),
             "Finished": ui.format_time(backtest.get("finishedAt")),
         }
     )
+
     for simulation in simulations:
+        _render_simulation(simulation, multi=len(simulations) > 1, include_trades=include_trades)
+
+
+def _render_simulation(simulation: Simulation, *, multi: bool, include_trades: bool) -> None:
+    ui.info("")
+    rows: dict[str, str] = {}
+
+    if multi:
+        rows["Simulation"] = simulation["id"]
+        rows["Status"] = simulation["status"]
+
+    rows["Budget"] = ui.format_budget(simulation["budget"])
+
+    if reason := simulation.get("failureReason"):
+        message = simulation.get("failureMessage")
+        rows["Failure"] = f"{reason}: {message}" if message else reason
+
+    metrics = simulation.get("metrics")
+    if metrics:
+        rows.update(_format_metrics(metrics))
+
+    ui.details(rows)
+
+    if metrics and metrics["instrumentPnl"]:
         ui.info("")
-        rows = {"Budget": ui.format_budget(simulation["budget"])}
-        if len(simulations) > 1:
-            rows = {"Simulation": simulation["id"], "Status": simulation["status"], **rows}
-        if reason := simulation.get("failureReason"):
-            message = simulation.get("failureMessage")
-            rows["Failure"] = f"{reason}: {message}" if message else reason
-        if metrics := simulation.get("metrics"):
-            rows.update(_metrics(metrics))
-        ui.details(rows)
-        if metrics and metrics["instrumentPnl"]:
-            ui.info("")
-            ui.table(
-                ["Instrument", "PnL (USD)"],
-                [
-                    [
-                        f"{i['instrument']['base']}/{i['instrument']['quote']} on {i['instrument']['broker']}",
-                        f"{i['pnl']:+,.2f}",
-                    ]
-                    for i in metrics["instrumentPnl"]
-                ],
-                ids=False,
-            )
-        if trades and metrics and metrics["pnl"]:
-            ui.info("")
-            ui.table(
-                ["Trade closed", "PnL (USD)"],
-                [[ui.format_utc(trade["date"]), f"{trade['values']['value']:+,.2f}"] for trade in metrics["pnl"]],
-                ids=False,
-            )
+        ui.table(
+            ["Instrument", "PnL (USD)"],
+            [[_format_instrument(item["instrument"]), f"{item['pnl']:+,.2f}"] for item in metrics["instrumentPnl"]],
+            ids=False,
+        )
+
+    if include_trades and metrics and metrics["pnl"]:
+        ui.info("")
+        ui.table(
+            ["Trade closed", "PnL (USD)"],
+            [[ui.format_utc(trade["date"]), f"{trade['values']['value']:+,.2f}"] for trade in metrics["pnl"]],
+            ids=False,
+        )

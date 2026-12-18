@@ -48,7 +48,7 @@ class Every(Frequency):
     def __init__(self, interval: str | timedelta | None = None, /, *, hours: int = 0, minutes: int = 0) -> None:
         if interval is not None:
             if hours or minutes:
-                raise ValidationError('Every() accepts either an interval or hours/minutes, not both')
+                raise ValidationError("Every() accepts either an interval or hours/minutes, not both")
             total = durations.to_minutes(interval, "Every")
         else:
             total = durations.from_parts(

@@ -12,6 +12,7 @@ from rich.table import Table
 
 _stdout = Console(highlight=False)
 errors = Console(stderr=True, highlight=False)
+
 # Route human-readable output to stderr in JSON mode so stdout stays valid JSON.
 console = _stdout
 _is_json_mode = False
@@ -22,12 +23,14 @@ def set_json(enabled: bool) -> None:
     """Typer callback for --json. Sticky so group-level and subcommand-level flags both work."""
     global console, _is_json_mode
     if enabled:
-        _is_json_mode, console = True, errors
+        _is_json_mode = True
+        console = errors
 
 
 def reset() -> None:
     global console, _is_json_mode
-    _is_json_mode, console = False, _stdout
+    _is_json_mode = False
+    console = _stdout
 
 
 def is_json() -> bool:
@@ -69,8 +72,10 @@ def details(rows: Mapping[str, str]) -> None:
     grid = Table.grid(padding=(0, 2))
     grid.add_column(style="dim")
     grid.add_column()
+
     for label, value in rows.items():
         grid.add_row(label, escape(value))
+
     console.print(grid)
 
 
@@ -79,17 +84,21 @@ def table(columns: Iterable[str], rows: Iterable[Iterable[str]], ids: bool = Tru
     shown = Table(box=box.SIMPLE_HEAD, pad_edge=False)
     first, *others = columns
     shown.add_column(first, no_wrap=True, min_width=_ID_WIDTH if ids else None)
+
     for column in others:
         shown.add_column(column, overflow="fold")
+
     for row in rows:
         shown.add_row(*(escape(cell) for cell in row))
+
     console.print(shown)
 
 
 def log(time: str, source: str, message: str) -> None:
     """Print a log line, tagging non-stdout sources."""
     tag = "" if source == "stdout" else f" [yellow]{escape(source)}[/yellow]"
-    console.print(f"[dim]{escape(time)}[/dim]{tag} {escape(message.rstrip(chr(10)))}", soft_wrap=True)
+    cleaned = message.rstrip("\n")
+    console.print(f"[dim]{escape(time)}[/dim]{tag} {escape(cleaned)}", soft_wrap=True)
 
 
 def format_time(value: str | None) -> str:
@@ -110,7 +119,9 @@ def format_duration(seconds: float) -> str:
 
 
 def format_size(size: int) -> str:
-    return f"{size / 1024 / 1024:.1f} MB" if size >= 1024 * 1024 else f"{max(1, size // 1024)} KB"
+    if size >= 1024 * 1024:
+        return f"{size / 1024 / 1024:.1f} MB"
+    return f"{max(1, size // 1024)} KB"
 
 
 def format_budget(budget: Mapping[str, Mapping[str, float]]) -> str:

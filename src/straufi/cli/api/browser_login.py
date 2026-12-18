@@ -25,22 +25,24 @@ class LoginError(StraufiError):
     pass
 
 
-def _pkce_pair() -> tuple[str, str]:
+def _generate_pkce_pair() -> tuple[str, str]:
     """Generate a PKCE `(verifier, challenge)` pair."""
     verifier = secrets.token_urlsafe(64)
     digest = hashlib.sha256(verifier.encode()).digest()
-    return verifier, base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+    return verifier, challenge
 
 
 def login(show_url: Callable[[str, bool], None], open_browser: bool = True) -> api.Tokens:
     """Run the browser login flow and invoke `show_url(url, opened)` before waiting."""
-    verifier, challenge = _pkce_pair()
+    verifier, challenge = _generate_pkce_pair()
     state = secrets.token_urlsafe(32)
 
     with _CallbackServer(state, exchange=lambda code: api.exchange_cli_code(code, verifier)) as server:
         query = urlencode({"port": server.port, "state": state, "code_challenge": challenge})
         full_url = f"{url.get_webapp_url()}/cli/authorize?{query}"
-        show_url(full_url, open_browser and webbrowser.open(full_url))
+        opened = open_browser and webbrowser.open(full_url)
+        show_url(full_url, opened)
         return server.wait(_TIMEOUT)
 
 
@@ -60,15 +62,18 @@ class _CallbackServer(HTTPServer):
 
     def wait(self, timeout: float) -> api.Tokens:
         deadline = time.monotonic() + timeout
+
         while self.outcome is None:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise LoginError("Timed out waiting for browser login.")
+
             self.timeout = min(remaining, 0.5)  # Poll deadline between handle_request() calls.
             self.handle_request()
 
         if isinstance(self.outcome, StraufiError):
             raise self.outcome
+
         return self.outcome
 
 
@@ -77,22 +82,25 @@ class _CallbackHandler(BaseHTTPRequestHandler):
     timeout = 1  # Prevent speculative browser connections from blocking the server.
 
     def do_GET(self) -> None:
-        url = urlsplit(self.path)
-        if url.path != "/callback":
-            return self._page(404, "Not found", "This page doesn't exist.")
+        parsed = urlsplit(self.path)
+        if parsed.path != "/callback":
+            return self._send_html(404, "Not found", "This page doesn't exist.")
 
-        params = dict(parse_qsl(url.query))
+        params = dict(parse_qsl(parsed.query))
         if not secrets.compare_digest(params.get("state", ""), self.server.state):
             # Ignore callbacks from stale or unrelated login attempts.
-            return self._page(
+            return self._send_html(
                 400, "Login failed", "This link belongs to another login attempt. Run `straufi login` again."
             )
 
         if error := params.get("error"):
             message = "Login denied." if error == "access_denied" else f"Login failed ({error})."
-            return self._fail(message, "Straufi CLI was not authorized. You can close this tab.", "Login canceled")
+            return self._fail_login(
+                message, "Straufi CLI was not authorized. You can close this tab.", "Login canceled"
+            )
+
         if not (code := params.get("code")):
-            return self._fail(
+            return self._fail_login(
                 "Login failed because no authorization code was received.",
                 "No authorization code received. Run `straufi login` again.",
             )
@@ -101,21 +109,20 @@ class _CallbackHandler(BaseHTTPRequestHandler):
         try:
             self.server.outcome = self.server.exchange(code)
         except StraufiError as e:
-            return self._fail(f"Login failed: {e}", f"{e} Run `straufi login` again.")
+            return self._fail_login(f"Login failed: {e}", f"{e} Run `straufi login` again.")
 
-        self._page(
-            200, "Logged in", "You're logged in to the Straufi CLI. You can close this tab."
-        )
+        self._send_html(200, "Logged in", "You're logged in to the Straufi CLI. You can close this tab.")
 
-    def _fail(self, error: str, page: str, title: str = "Login failed") -> None:
+    def _fail_login(self, error: str, page_message: str, title: str = "Login failed") -> None:
         self.server.outcome = LoginError(error)
-        self._page(400, title, page)
+        self._send_html(400, title, page_message)
 
     def log_message(self, format: str, *args: object) -> None:
         pass  # Suppress default request logging.
 
-    def _page(self, status: int, title: str, message: str) -> None:
+    def _send_html(self, status: int, title: str, message: str) -> None:
         body = _PAGE.format(title=html.escape(title), message=html.escape(message)).encode()
+
         self.send_response(status)
         self.send_header("content-type", "text/html; charset=utf-8")
         self.send_header("content-length", str(len(body)))
