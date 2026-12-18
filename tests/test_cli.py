@@ -150,6 +150,7 @@ def client(monkeypatch):
     stub.get_backtest.return_value = backtest()
     stub.cancel_backtest.return_value = backtest()
     stub.list_simulations.return_value = [simulation()]
+    stub.get_usage.return_value = None
     # Each command imports the client on its own, so replace it wherever it's imported.
     for module in (api_client, *(getattr(commands, name) for name in commands.__all__)):
         if hasattr(module, "StraufiClient"):
@@ -783,6 +784,51 @@ def test_backtest_cancel(client):
     result = invoke("backtest", "cancel", "backtest-1")
     assert result.exit_code == 0, result.output
     client.cancel_backtest.assert_called_once_with("backtest-1")
+
+
+USAGE = {
+    "backtestHours": {"used": 1200, "limit": 5000, "resetsAt": "2026-11-01T00:00:00Z"},
+    "builds": {"used": 3, "limit": 20, "resetsAt": "2026-10-01T10:20:00Z"},
+}
+
+
+def test_usage(client):
+    client.get_usage.return_value = USAGE
+    result = invoke("usage")
+    assert result.exit_code == 0, result.output
+    assert re.search(r"Backtest hours\s+1,200 used, 3,800 left of 5,000, resets at 2026-11-01", result.output)
+    assert re.search(r"Builds this hour\s+3 used, 17 left of 20 *\n", result.output)  # Not when the next one frees up
+    assert json.loads(invoke("usage", "--json").stdout) == {"usage": USAGE}
+
+    client.get_usage.return_value = {"backtestHours": {"used": 7}, "builds": {"used": 20, "limit": 20}}
+    result = invoke("usage")
+    assert "7 used, unlimited" in result.output and "20 used, 0 left of 20" in result.output
+
+
+def test_usage_not_reported_yet(client):
+    client.get_usage.return_value = None
+    result = invoke("usage")
+    assert result.exit_code == 1 and "doesn't report your usage yet" in result.output
+
+
+def test_usage_of_an_api_without_it(monkeypatch):
+    respond(monkeypatch, httpx.Response(404, json={"message": "Cannot GET /v1/usage"}))
+    assert StraufiClient().get_usage() is None
+
+
+def test_build_refuses_to_upload_without_builds_left(project, client):
+    client.get_usage.return_value = {**USAGE, "builds": {"used": 20, "limit": 20, "resetsAt": NOW}}
+    result = invoke("build", "-p", project)
+    assert result.exit_code == 1
+    assert "You used all your 20 builds of the hour: the next one frees up at" in result.output
+    client.create_build.assert_not_called()
+
+
+def test_build_goes_on_when_usage_is_unavailable(project, client):
+    client.get_usage.side_effect = api.GatewayError("Straufi answered with HTTP 500", status=500)
+    result = invoke("build", "-p", project)
+    assert result.exit_code == 0, result.output
+    client.create_build.assert_called_once()
 
 
 def test_deploy_the_last_build(project, client, browser):

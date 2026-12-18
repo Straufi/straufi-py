@@ -264,6 +264,12 @@ def status(path: ProjectOption = Path("."), json_output: JsonOption = False) -> 
 
 
 @app.command()
+def usage(json_output: JsonOption = False) -> None:
+    """Show what you used of your plan: backtest hours and builds this hour, what's left, and when they reset."""
+    commands.usage.run()
+
+
+@app.command()
 def instruments(
     broker: Annotated[str | None, typer.Option(help="Only show the instruments of this broker, e.g. binance.")] = None,
     json_output: JsonOption = False,

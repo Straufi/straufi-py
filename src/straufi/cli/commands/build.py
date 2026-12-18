@@ -8,6 +8,7 @@ from .. import ui
 from ..api import StraufiClient, api
 from ..local import package, project
 from ..models import Build, BuildStatus
+from . import usage
 
 POLL_SECONDS = 2.0
 
@@ -68,6 +69,19 @@ def _wait_for_build(client: StraufiClient, current: Build) -> Build:
     return current
 
 
+def _check_quota(client: StraufiClient) -> None:
+    """Refuses to upload when the builds of the hour are all used, as Straufi would refuse the build after it."""
+    try:
+        quota = client.get_usage()
+    except api.GatewayError:
+        return  # Straufi checks it anyway: don't fail the build for it
+    if quota is None or usage.left(builds := quota["builds"]) != 0:
+        return
+    resets_at = builds.get("resetsAt")
+    frees_up = f": the next one frees up at {ui.format_time(resets_at)}" if resets_at else ""
+    raise StraufiError(f"You used all your {builds.get('limit')} builds of the hour{frees_up}.")
+
+
 def run(path: Path, dry_run: bool) -> None:
     found = project.find_project(path)
     packaged = _package(found)
@@ -86,6 +100,8 @@ def run(path: Path, dry_run: bool) -> None:
         ui.result({"build": existing, "reused": True, **package_info})
         return
 
+    with ui.spinner("Checking your quota"):
+        _check_quota(client)
     with ui.spinner("Uploading"):
         created = client.create_build(found.strategy_id)
         api.upload(created["uploadUrl"], created["uploadHeaders"], packaged.data)

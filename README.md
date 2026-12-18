@@ -115,8 +115,9 @@ Run them from the project, or point to it with `--project`.
 | `straufi deploy` | Deploys a build of the strategy. Without options, opens the page to do it in your browser |
 | `straufi status` | Shows what the strategy runs, when it runs next, and its last executions |
 | `straufi pause` / `straufi resume` | Stops or restarts the strategy. Its open orders stay open |
+| `straufi usage` | Shows what you used of your plan: backtest hours and builds this hour, what's left, and when they reset |
 | `straufi instruments` | Lists the instruments strategies can trade, e.g. `--broker binance` |
 
-`build` only builds the code again if it changed since the last build. Pressing Ctrl+C while it runs cancels it.
+`build` only builds the code again if it changed since the last build, and stops before uploading when you have no build left this hour. Pressing Ctrl+C while it runs cancels it.
 
 Pass `--json` to any commands to return a single JSON document in stdout.

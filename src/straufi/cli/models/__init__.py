@@ -8,10 +8,12 @@ from .models import (
     ExecutionLog,
     InstrumentInfo,
     Metrics,
+    Quota,
     Simulation,
     SimulationStatus,
     Strategy,
     StrategyMode,
+    Usage,
 )
 
 __all__ = [
@@ -24,8 +26,10 @@ __all__ = [
     "ExecutionLog",
     "InstrumentInfo",
     "Metrics",
+    "Quota",
     "Simulation",
     "SimulationStatus",
     "Strategy",
     "StrategyMode",
+    "Usage",
 ]

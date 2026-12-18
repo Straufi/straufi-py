@@ -148,3 +148,20 @@ class ExecutionLog(TypedDict):
     source: str
     message: str
     truncated: bool
+
+
+class Quota(TypedDict):
+    used: int
+    limit: NotRequired[int]
+    """Absent when unlimited."""
+    resetsAt: NotRequired[str]
+    """When the usage goes back to 0 (backtest hours), or when the next unit frees up (builds, over a rolling hour)."""
+
+
+class Usage(TypedDict):
+    """`GET /v1/usage`: what the account used of its plan's quotas."""
+
+    backtestHours: Quota
+    """The hours of backtests started in the plan's period."""
+    builds: Quota
+    """The builds created in the last hour, across all strategies."""

@@ -16,6 +16,7 @@ from ..models import (
     Simulation,
     Strategy,
     StrategyMode,
+    Usage,
 )
 from . import api
 
@@ -119,6 +120,10 @@ class StraufiClient:
             yield from page["executionLogs"]
             if not (token := page.get("nextPageToken")):
                 return
+
+    def get_usage(self) -> Usage | None:
+        """Get the current account's usage quotas."""
+        return self._request("GET", "/v1/usage")
 
     def list_instruments(self) -> list[InstrumentInfo]:
         """The instruments strategies can trade. Doesn't need a login."""
