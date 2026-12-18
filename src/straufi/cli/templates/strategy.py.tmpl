@@ -30,7 +30,7 @@ class $class_name(Strategy):
 
     def run(self) -> None:
         budgets = self.get_budget()
-        positions = self.get_positions()
+        open_orders = self.get_open_orders()
 
         for alias, instrument in self.instruments():
             # `alias` is the key of the `instruments` dict in `Config`, `instrument` is the value.
@@ -47,7 +47,7 @@ class $class_name(Strategy):
 
             print(f"{instrument} ({alias}): close={last.close} rsi={last.rsi14:.1f} {instrument.quote}={quote_available}")
 
-            if any(order.instrument == instrument for order in positions):
+            if any(order.instrument == instrument for order in open_orders):
                 # We already have an open order on this instrument, skip it
                 continue
 

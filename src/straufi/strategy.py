@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from .config import Config
+from .enums import OrderSide, OrderType
 from .instrument import Instrument
 from .lib.errors import NotRunningError, ValidationError
 from .order import Order
@@ -17,6 +18,22 @@ if TYPE_CHECKING:
     from .lib.runtime import RunContext
 
 type Orders = Order | Iterable[Orders]
+
+_MARKET_TYPES = {OrderType.MARKET, OrderType.STOP_LOSS, OrderType.TAKE_PROFIT}
+
+
+def _locked(order: Order) -> tuple[str, float]:
+    """The asset an open order locks, and how much of it is still locked: what's left to buy or sell.
+
+    The same rule as Straufi's when it computes what you can spend.
+    """
+    if order.side is OrderSide.SELL:
+        return order.base, (order.volume or 0) - (order.volume_traded or 0)
+
+    # Market orders lock the quote volume, limit orders their limit price x volume.
+    is_market = order.type in _MARKET_TYPES
+    spent = (order.quote_volume or 0) if is_market else (order.limit_price or 0) * (order.volume or 0)
+    return order.quote, spent - (order.quote_volume_traded or 0)
 
 
 def _flatten(items: Iterable[object], method: str) -> Iterable[Order]:
@@ -34,8 +51,8 @@ class Strategy:
 
     Subclass it and define two methods:
     - `config()` returns a `straufi.Config`: the instruments and indicators you need
-    - `run(self)` is called when your strategy is triggered. Use `get_df`, `get_budget`
-      and `get_positions` to look at the market and your account, and `place_order` and
+    - `run(self)` is called when your strategy is triggered. Use `get_df`, `get_budget`, `get_holdings`
+      and `get_open_orders` to look at the market and your account, and `place_order` and
       `cancel_order` to trade.
     """
 
@@ -99,12 +116,36 @@ class Strategy:
 
         return dict(result)
 
-    def get_positions(self) -> list[Order]:
+    def get_holdings(self) -> dict[str, dict[str, float]]:
+        """Everything you own, by broker then by symbol: what you can spend (`get_budget()`), plus what your open
+        orders lock until they fill or are canceled. Assets you have none of are left out.
+
+        It only includes the brokers of the instruments in your Config.
+
+        >>> self.get_holdings()  # {"binance": {"USDT": 150.0, "PEPE": 5000.0}}
+        >>> self.get_holdings()["binance"].get("PEPE", 0)  # How much PEPE you own, even the part in a sell order
+        """
+        context = self._require_context("get_holdings")
+        result = self.get_budget()
+        for order in context.positions:
+            if order.broker not in result:
+                continue
+            asset, amount = _locked(order)
+            result[order.broker][asset] = result[order.broker].get(asset, 0.0) + max(amount, 0.0)
+
+        return {
+            broker: {asset: amount for asset, amount in assets.items() if amount} for broker, assets in result.items()
+        }
+
+    def get_open_orders(self) -> list[Order]:
         """Your open orders: submitted, waiting in the order book, or partially filled.
 
-        >>> self.get_positions()  # All of them
+        >>> self.get_open_orders()  # All of them
+        >>> [order for order in self.get_open_orders() if order.instrument == instrument]  # Those of an instrument
+
+        To know what you own, use `get_holdings()` (or `get_budget()` for what you can spend).
         """
-        context = self._require_context("get_positions")
+        context = self._require_context("get_open_orders")
         return list(context.positions)
 
     def place_order(self, *orders: Orders) -> list[Order]:
@@ -132,9 +173,9 @@ class Strategy:
         return placed
 
     def cancel_order(self, *orders: Orders) -> list[Order]:
-        """Cancel one or more of your open orders, as returned by `get_positions()`. Returns the orders to cancel.
+        """Cancel one or more of your open orders, as returned by `get_open_orders()`. Returns the orders to cancel.
 
-        >>> for order in self.get_positions():
+        >>> for order in self.get_open_orders():
         ...     if order.side == OrderSide.BUY:
         ...         self.cancel_order(order)
 
@@ -152,10 +193,10 @@ class Strategy:
         for order in flat:
             if order.is_new:
                 raise ValidationError(
-                    "This order was never placed, so it can't be canceled. Only orders from get_positions() can be"
+                    "This order was never placed, so it can't be canceled. Only orders from get_open_orders() can be"
                 )
             if order.id not in open_ids:
-                raise ValidationError(f"{order} is not one of your open orders (see get_positions())")
+                raise ValidationError(f"{order} is not one of your open orders (see get_open_orders())")
             if order.id in canceled_ids:
                 continue
 

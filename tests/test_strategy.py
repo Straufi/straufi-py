@@ -82,11 +82,40 @@ def test_get_df():
         strategy.get_df("eth")
 
 
-def test_get_budget_and_positions():
+def test_get_budget_and_open_orders():
     strategy = Sample()
     make_context(strategy)
     assert strategy.get_budget() == {"binance": {"USDT": 100, "PEPE": 1e6}, "kraken": {"EUR": 5}}
-    assert [o.id for o in strategy.get_positions()] == ["p1", "p2"]
+    assert [o.id for o in strategy.get_open_orders()] == ["p1", "p2"]
+
+def test_get_holdings_adds_what_open_orders_lock():
+    strategy = Sample()
+    context = make_context(strategy)
+    context.positions = [
+        # Buys lock the quote asset: limit price x volume, minus what's already spent
+        position("p1", PEPE, volume_traded=0.5, quote_volume_traded=0.5),
+        Order(id="p2", instrument=DOGE, type="LIMIT", side="BUY", volume=4, limit_price=2.5, status="NEW"),
+        Order(id="p3", instrument=DOGE, type="MARKET", side="BUY", quote_volume=7, status="SUBMITTED"),
+        # Sells lock what's left of the base asset
+        Order(
+            id="p4",
+            instrument=BTC,
+            type="LIMIT",
+            side="SELL",
+            volume=3,
+            limit_price=1,
+            status="PARTIALLY_FILLED",
+            volume_traded=1,
+        ),
+    ]
+    assert strategy.get_holdings() == {
+        "binance": {"USDT": 100 + 0.5 + 10 + 7, "PEPE": 1e6},
+        "kraken": {"EUR": 5, "BTC": 2},
+    }
+
+    context.budgets = [Budget("binance", "USDT", 0), Budget("binance", "PEPE", 0)]
+    context.positions = []
+    assert strategy.get_holdings() == {"binance": {}}  # Leaves out what you have none of
 
 
 def test_run_strategy():
@@ -117,7 +146,7 @@ def test_place_order_errors():
     with pytest.raises(ValidationError, match="place_order\\(\\) expects Order"):
         strategy.place_order("buy")  # pyright: ignore[reportArgumentType]
     with pytest.raises(ValidationError, match="already exists"):
-        strategy.place_order(strategy.get_positions()[0])
+        strategy.place_order(strategy.get_open_orders()[0])
     with pytest.raises(ValidationError, match="not in your Config"):
         strategy.place_order(
             Order(instrument=Instrument("ETH", "USDT", "binance"), type="MARKET", side="BUY", volume=1)
@@ -132,7 +161,7 @@ def test_place_order_errors():
 def test_cancel_order():
     strategy = Sample()
     context = make_context(strategy)
-    p1, p2 = strategy.get_positions()
+    p1, p2 = strategy.get_open_orders()
     assert strategy.cancel_order(p1) == [p1]
     assert strategy.cancel_order([p1, p2]) == [p2]  # p1 is already canceled
     assert context.cancellations == [p1, p2]
@@ -150,7 +179,7 @@ def test_cancel_order():
 def test_run_strategy_resets_the_actions():
     class CancelAll(Sample):
         def run(self):
-            self.cancel_order(self.get_positions())
+            self.cancel_order(self.get_open_orders())
 
     strategy = CancelAll()
     context = make_context(strategy)
