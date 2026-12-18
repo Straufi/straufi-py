@@ -29,7 +29,7 @@ class InstrumentInfo(TypedDict):
 class Strategy(TypedDict):
     id: str
     displayName: str
-    mode: StrategyMode
+    mode: NotRequired[StrategyMode]
     isActive: bool
     baseBudget: Budget
     instruments: list[InstrumentInfo]

@@ -24,7 +24,7 @@ def run(path: Path, build_id: str | None, budget: list[str], yes: bool) -> None:
         strategy = client.get_strategy(found.strategy_id)
         build = get_build(client, found, build_id)
 
-    if strategy["mode"] == StrategyMode.LIVE and not yes:
+    if strategy.get("mode") == StrategyMode.LIVE and not yes:
         _confirm(f"{strategy['displayName']} trades real money. Deploy build {build['id']}?")
 
     with ui.spinner(f"Deploying build {build['id']}"):

@@ -392,6 +392,16 @@ def test_status_shows_the_strategy_and_its_failures(project, client):
     assert "strategy-error" in result.output
 
 
+def test_status_shows_a_strategy_never_deployed(project, client):
+    never_deployed = strategy()
+    del never_deployed["mode"]
+    client.get_strategy.return_value = never_deployed
+    client.list_executions.return_value = []
+    result = invoke("status", "-p", project)
+    assert result.exit_code == 0, result.output
+    assert "moon (not deployed)" in result.output
+
+
 def respond(monkeypatch, *responses: httpx.Response | Exception) -> list[httpx.Request]:
     """Answers the requests at the transport level, so what's tested is what goes over the wire."""
     requests = []

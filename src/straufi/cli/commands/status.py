@@ -15,7 +15,7 @@ def run(path: Path) -> None:
 
     ui.details(
         {
-            "Strategy": f"{strategy['displayName']} ({strategy['mode']})",
+            "Strategy": f"{strategy['displayName']} ({strategy.get('mode', 'not deployed')})",
             "ID": strategy["id"],
             "State": "active" if strategy["isActive"] else "paused",
             "Build": strategy.get("activeBuildId", "none, run `straufi deploy`"),
