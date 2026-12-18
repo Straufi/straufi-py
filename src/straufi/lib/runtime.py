@@ -7,10 +7,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from ..config import Config
-from ..instrument import Budget
+from ..instrument import Budget, Instrument
 from ..order import Order
 from ..strategy import Strategy
 from .errors import ValidationError
@@ -38,6 +38,17 @@ class RunContext:
     mode: RunMode
     orders: list[Order] = field(default_factory=list)
     cancellations: list[Order] = field(default_factory=list)
+    _frames: "dict[Instrument, pd.DataFrame] | None" = field(default=None, init=False, repr=False)
+
+    def frame(self, instrument: Instrument) -> "pd.DataFrame":
+        """The rows of one instrument, not copied. They're split in one pass the first time, instead of comparing
+        every row with the instrument at each call."""
+        frames = self._frames
+        if frames is None:
+            groups = self.data.groupby("instrument", sort=False)
+            frames = self._frames = {cast(Instrument, key): rows for key, rows in groups}
+        rows = frames.get(instrument)
+        return self.data.iloc[0:0] if rows is None else rows
 
     def __post_init__(self) -> None:
         if not isinstance(self.execution_time, datetime) or self.execution_time.tzinfo is None:

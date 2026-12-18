@@ -20,6 +20,9 @@ from .enums import PriceType
 from .lib import checks
 from .lib.errors import ValidationError
 
+MAX_PERIOD = 500
+"""The longest period Straufi computes an indicator over, in candles. Checked here so that it fails before a build."""
+
 
 @dataclass(frozen=True)
 class Indicator:
@@ -38,7 +41,12 @@ class Indicator:
             if f.name == "price_type":
                 object.__setattr__(self, f.name, PriceType.parse(value, f"{name} price_type"))
             elif f.type is int:
-                object.__setattr__(self, f.name, checks.positive_int(value, f"{name} {f.name}"))
+                value = checks.positive_int(value, f"{name} {f.name}")
+                if value > MAX_PERIOD:
+                    raise ValidationError(
+                        f"{name} {f.name} must be at most {MAX_PERIOD} candles (Straufi's limit), got {value}"
+                    )
+                object.__setattr__(self, f.name, value)
             elif f.type is float:
                 object.__setattr__(self, f.name, checks.number(value, f"{name} {f.name}", positive=True))
 

@@ -1,7 +1,7 @@
 """Tradeable instruments and the budget available on them."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .lib import checks
@@ -65,3 +65,15 @@ class Budget:
     def from_dict(cls, data: dict[str, Any]) -> "Budget":
         values: dict[str, Any] = {key: data.get(key) for key in ("broker", "symbol", "amount")}
         return cls(**values)
+
+
+@dataclass(frozen=True)
+class Balance:
+    """How much of an asset you have on a broker: `free` to spend, `locked` in your open orders, and their `total`."""
+
+    free: float
+    locked: float
+    total: float = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "total", self.free + self.locked)

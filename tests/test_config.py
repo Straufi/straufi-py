@@ -220,6 +220,11 @@ def test_invalid_indicators():
         ParabolicSAR(acceleration="fast")  # pyright: ignore[reportArgumentType]
     with pytest.raises(ValidationError, match="price_type"):
         SMA(period=5, price_type="median")
+    with pytest.raises(ValidationError, match="SMA period must be at most 500 candles"):
+        SMA(period=501)
+    with pytest.raises(ValidationError, match="Ichimoku leading_span_b_period must be at most 500"):
+        Ichimoku(leading_span_b_period=1000)
+    assert SMA(period=500).period == 500
 
 
 @pytest.mark.parametrize(

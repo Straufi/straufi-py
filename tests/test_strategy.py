@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 
 from straufi import (
+    Balance,
     Budget,
     Config,
     Instrument,
@@ -117,6 +118,48 @@ def test_get_holdings_adds_what_open_orders_lock():
     context.budgets = [Budget("binance", "USDT", 0), Budget("binance", "PEPE", 0)]
     context.positions = []
     assert strategy.get_holdings() == {"binance": {}}  # Leaves out what you have none of
+
+
+def test_get_balances():
+    strategy = Sample()
+    make_context(strategy)  # Two open limit buys of 1 at 1: one on PEPE/USDT, one on BTC/EUR
+    assert strategy.get_balances() == {
+        "binance": {"USDT": Balance(free=100, locked=1), "PEPE": Balance(free=1e6, locked=0)},
+        "kraken": {"EUR": Balance(free=5, locked=1)},
+    }
+    assert strategy.get_balances()["binance"]["USDT"].total == 101
+
+
+def test_get_equity():
+    strategy = Sample()
+    make_context(strategy)  # The last closes: PEPE 200 USDT, DOGE 20 USDT, BTC 2 EUR
+    assert strategy.get_equity("USDT", broker="binance") == 101 + 1e6 * 200
+    assert strategy.get_equity("usdt", broker="Binance") == 101 + 1e6 * 200
+    assert strategy.get_equity("PEPE", broker="binance") == 1e6 + 101 / 200  # Priced the other way round
+    assert strategy.get_equity("EUR", broker="kraken") == 6
+    assert strategy.get_equity("USDT", broker="coinbase") == 0
+    with pytest.raises(ValidationError, match=r"can't price EUR in USDT.*Instrument\('EUR', 'USDT', 'kraken'\)"):
+        strategy.get_equity("USDT")
+
+
+def test_cancel_all():
+    strategy = Sample()
+    context = make_context(strategy)
+    assert [o.id for o in strategy.cancel_all("pepe")] == ["p1"]
+    assert [o.id for o in strategy.cancel_all()] == ["p2"]  # p1 is already canceled
+    assert [o.id for o in context.cancellations] == ["p1", "p2"]
+    assert strategy.cancel_all(DOGE) == []  # No open order on it: nothing to do
+
+
+def test_get_wide():
+    strategy = Sample()
+    make_context(strategy)
+    wide = strategy.get_wide("close")
+    assert list(wide.columns) == ["pepe", "doge", "btc"]
+    assert wide["pepe"].tolist() == [100.0, 200.0] and wide["btc"].tolist() == [1.0, 2.0]
+    assert wide.index.name == "timestamp"
+    with pytest.raises(ValidationError, match=r"unknown column 'rsi'\. The columns are: 'close'"):
+        strategy.get_wide("rsi")
 
 
 def test_run_strategy():

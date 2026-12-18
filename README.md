@@ -86,11 +86,15 @@ class MeanReversion(Strategy):
 
 Every time the strategy is triggered, `run` is called with the data of all your instruments. In `run`, you can use:
 - `self.get_df()`: pandas DataFrame with the OHLCV and indicators of your instruments.
+- `self.get_wide("close")`: one column of all your instruments side by side, a column per alias.
 - `self.get_budget()`: how much of each asset you have, by broker then symbol: `{"binance": {"USDT": 100.0}}`.
+- `self.get_balances()`: how much of each asset is `free`, `locked` in open orders, and their `total`.
 - `self.get_holdings()`: everything you own, by broker then symbol, including what your open orders lock.
+- `self.get_equity("USDT")`: what everything you own is worth in USDT, at the last close of your instruments.
 - `self.get_open_orders()`: all your open orders, as `Order`s.
 - `self.place_order()`: places orders on the market.
 - `self.cancel_order()`: cancels open orders (those retrieved from `get_open_orders()`).
+- `self.cancel_all()`: cancels all your open orders, or those of one instrument.
 - `self.instruments()`: iterates over your instruments, as `(alias, Instrument)` pairs.
 
 Learn more by reading the documentation at https://docs.straufi.com
