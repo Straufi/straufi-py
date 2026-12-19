@@ -7,6 +7,7 @@ from typer.core import TyperGroup
 from ..lib.errors import StraufiError
 from . import commands, ui
 from .api.client import StrategyMode
+from .models import SimulationStatus
 
 
 class RootGroup(TyperGroup):
@@ -30,6 +31,14 @@ app = typer.Typer(
 )
 
 ProjectOption = Annotated[Path, typer.Option("--project", "-p", help="The strategy project directory.")]
+SummaryOption = Annotated[
+    bool,
+    typer.Option(
+        "--summary",
+        help="Only the figures: leave out the list of trades, and with --json the time series of the metrics "
+        "(portfolio value, buy and hold, PnL and fees), which weigh megabytes on long backtests.",
+    ),
+]
 JsonOption = Annotated[
     bool,
     typer.Option(
@@ -154,20 +163,41 @@ def backtest(
 @backtest_app.command("list")
 def backtest_list(
     path: ProjectOption = Path("."),
-    limit: Annotated[int, typer.Option(min=1, max=100, help="How many backtests to show.")] = 20,
+    limit: Annotated[int, typer.Option(min=1, max=100, help="How many of the last backtests to show.")] = 20,
+    status: Annotated[
+        SimulationStatus | None,
+        typer.Option(help="Only show the backtests with this status, among the last --limit ones."),
+    ] = None,
     json_output: JsonOption = False,
 ) -> None:
     """List the last backtests of the strategy."""
-    commands.backtest.list_backtests(path, limit)
+    commands.backtest.list_backtests(path, limit, status)
 
 
 @backtest_app.command("show")
 def backtest_show(
     backtest_id: Annotated[str, typer.Argument(help="The ID of the backtest.")],
+    summary: SummaryOption = False,
     json_output: JsonOption = False,
 ) -> None:
     """Show a backtest: its status, metrics and trades."""
-    commands.backtest.show(backtest_id)
+    commands.backtest.show(backtest_id, summary)
+
+
+@backtest_app.command("wait")
+def backtest_wait(
+    backtest_ids: Annotated[
+        list[str],
+        typer.Argument(help="The IDs of the backtests.", show_default=False),
+    ],
+    summary: SummaryOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Wait until backtests are finished, and show them. Fails if one of them didn't complete.
+
+    Ctrl+C stops waiting, without canceling the backtests.
+    """
+    commands.backtest.wait(backtest_ids, summary)
 
 
 @backtest_app.command("logs")

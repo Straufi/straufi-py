@@ -103,8 +103,9 @@ Run them from the project, or point to it with `--project`.
 |---|---|
 | `straufi build` | Packages the project and builds it on Straufi. With `--dry-run`, only runs the checks and shows the files that would be packaged, without sending anything |
 | `straufi backtest` | Backtests a build of the strategy on past data. Without options, opens the page to do it in your browser |
-| `straufi backtest list` | Lists the last backtests of the strategy |
-| `straufi backtest show <id>` | Shows a backtest: its status, metrics and trades |
+| `straufi backtest list` | Lists the last backtests of the strategy, e.g. only the running ones with `--status running` |
+| `straufi backtest show <id>` | Shows a backtest: its status, metrics and trades. `--summary` leaves out the trades, and with `--json` the time series of the metrics |
+| `straufi backtest wait <id...>` | Waits until backtests are finished, then shows them. Fails if one of them didn't complete |
 | `straufi backtest logs <id>` | Shows what the strategy printed during a backtest, at the simulated time of each tick |
 | `straufi backtest cancel <id>` | Cancels a backtest that is not finished |
 | `straufi deploy` | Deploys a build of the strategy. Without options, opens the page to do it in your browser |

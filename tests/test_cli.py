@@ -663,6 +663,69 @@ def test_backtest_list(project, client):
     assert [b["id"] for b in json.loads(result.stdout)["backtests"]] == ["backtest-1", "backtest-2"]
 
 
+def test_backtest_list_of_a_status(project, client):
+    client.list_backtests.return_value = [
+        backtest(id="backtest-1"),
+        backtest(id="backtest-2"),
+        backtest(id="backtest-3", finishedAt=NOW),
+    ]
+    client.list_simulations.side_effect = lambda backtest_id: {
+        "backtest-1": [simulation("running", 0.5)],
+        "backtest-2": [simulation("created")],
+        "backtest-3": [simulation("completed", 1)],
+    }[backtest_id]
+    result = invoke("backtest", "list", "-p", project, "--status", "running", "--json")
+    assert result.exit_code == 0, result.output
+    assert [b["id"] for b in json.loads(result.stdout)["backtests"]] == ["backtest-1"]
+    # The finished one can't be running: its simulations aren't asked for
+    assert [c.args[0] for c in client.list_simulations.call_args_list] == ["backtest-1", "backtest-2"]
+
+    result = invoke("backtest", "list", "-p", project, "--status", "failed")
+    assert "None of the last 20 backtests of the strategy is failed." in result.output
+
+
+def test_backtest_wait_for_several(client):
+    polls = {"backtest-1": 0, "backtest-2": 0}
+
+    def simulations(backtest_id):
+        polls[backtest_id] += 1
+        if backtest_id == "backtest-1" and polls[backtest_id] < 3:
+            return [simulation("running", 0.5)]
+        return [simulation("completed", 1, metrics=METRICS)]
+
+    client.list_simulations.side_effect = simulations
+    client.get_backtest.side_effect = lambda backtest_id: backtest(id=backtest_id)
+    result = invoke("backtest", "wait", "backtest-1", "backtest-2", "--summary", "--json")
+    assert result.exit_code == 0, result.output
+    assert polls == {"backtest-1": 3, "backtest-2": 1}  # A finished backtest isn't asked for again
+
+    output = json.loads(result.stdout)["backtests"]
+    assert [b["backtest"]["id"] for b in output] == ["backtest-1", "backtest-2"]
+    assert all(b["status"] == "completed" and "portfolioValue" not in b["simulations"][0]["metrics"] for b in output)
+
+
+def test_backtest_wait_fails_if_one_failed(client):
+    client.list_simulations.side_effect = lambda backtest_id: {
+        "backtest-1": [simulation("failed", 0.3, failureMessage="ZeroDivisionError")],
+        "backtest-2": [simulation("completed", 1, metrics=METRICS)],
+    }[backtest_id]
+    client.get_backtest.side_effect = lambda backtest_id: backtest(id=backtest_id)
+    result = invoke("backtest", "wait", "backtest-1", "backtest-2")
+    assert result.exit_code == 1
+    assert "Backtest backtest-1 failed: ZeroDivisionError" in result.output
+    assert "backtest-2 completed" not in result.output  # Only the failed one is reported as an error
+    assert "Trade closed" in result.output  # Both are still shown, with their trades
+
+
+def test_ctrl_c_stops_waiting_without_canceling(client, monkeypatch):
+    client.list_simulations.return_value = [simulation("running", 0.5)]
+    monkeypatch.setattr(backtest_command.time, "sleep", Mock(side_effect=KeyboardInterrupt))
+    result = invoke("backtest", "wait", "backtest-1")
+    assert result.exit_code == 130
+    assert "the backtests keep running" in result.output
+    client.cancel_backtest.assert_not_called()
+
+
 def test_backtest_show(client):
     client.list_simulations.return_value = [simulation("running", 0.42)]
     result = invoke("backtest", "show", "backtest-1")
@@ -673,6 +736,21 @@ def test_backtest_show(client):
 
     output = json.loads(invoke("backtest", "show", "backtest-1", "--json").stdout)
     assert output["status"] == "running"
+
+
+def test_backtest_show_summary_leaves_out_the_time_series(client):
+    client.list_simulations.return_value = [simulation("completed", 1, metrics=METRICS)]
+    result = invoke("backtest", "show", "backtest-1", "--summary", "--json")
+    assert result.exit_code == 0, result.output
+
+    metrics = json.loads(result.stdout)["simulations"][0]["metrics"]
+    assert not {"portfolioValue", "buyAndHold", "pnl", "fees"} & metrics.keys()
+    assert metrics["totalReturn"] == 0.1 and metrics["instrumentPnl"] == METRICS["instrumentPnl"]
+    figures = {key: metrics[key] for key in ("startValue", "finalValue", "trades", "tradesWon")}
+    assert figures == {"startValue": 10000, "finalValue": 11000, "trades": 2, "tradesWon": 1}
+
+    result = invoke("backtest", "show", "backtest-1", "--summary")
+    assert "Sharpe ratio" in result.output and "Trade closed" not in result.output
 
 
 def test_backtest_logs_show_the_simulated_times(client):

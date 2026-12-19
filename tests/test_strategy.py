@@ -88,6 +88,7 @@ def test_get_budget_and_open_orders():
     assert strategy.get_budget() == {"binance": {"USDT": 100, "PEPE": 1e6}, "kraken": {"EUR": 5}}
     assert [o.id for o in strategy.get_open_orders()] == ["p1", "p2"]
 
+
 def test_get_holdings_adds_what_open_orders_lock():
     strategy = Sample()
     context = make_context(strategy)
