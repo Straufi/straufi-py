@@ -2,7 +2,7 @@
 
 from enum import StrEnum
 
-from .lib.errors import ValidationError
+from straufi.lib.errors import ValidationError
 
 
 class _LooseEnum(StrEnum):

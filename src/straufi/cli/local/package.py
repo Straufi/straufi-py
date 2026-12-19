@@ -12,7 +12,7 @@ from pathlib import Path
 
 from pathspec import GitIgnoreSpec
 
-from .project import Project, ProjectError
+from straufi.cli.local.project import Project, ProjectError
 
 EXCLUDED_DIRS = {
     ".git",

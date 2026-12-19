@@ -9,11 +9,11 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, cast
 
-from ..config import Config
-from ..instrument import Budget, Instrument
-from ..order import Order
-from ..strategy import Strategy
-from .errors import ValidationError
+from straufi.config import Config
+from straufi.instrument import Budget, Instrument
+from straufi.lib.errors import ValidationError
+from straufi.order import Order
+from straufi.strategy import Strategy
 
 if TYPE_CHECKING:
     import pandas as pd

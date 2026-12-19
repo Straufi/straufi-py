@@ -5,13 +5,9 @@ from datetime import UTC, datetime, timedelta
 import keyring
 import pytest
 from keyring.backends import fail
-from typer.testing import CliRunner
 
-from straufi.cli import app
-from straufi.cli.api import api
-from straufi.cli.auth import auth, credentials
-
-runner = CliRunner()
+from straufi.cli import auth, credentials, http
+from straufi.cli.commands import auth as auth_command
 
 
 def make_jwt(email: str, expires_in: timedelta) -> str:
@@ -21,8 +17,8 @@ def make_jwt(email: str, expires_in: timedelta) -> str:
     return f"header.{encoded}.sig"
 
 
-def make_tokens(refresh_token: str = "refresh-1", expires_in: timedelta = timedelta(minutes=15)) -> api.Tokens:
-    return api.Tokens(
+def make_tokens(refresh_token: str = "refresh-1", expires_in: timedelta = timedelta(minutes=15)) -> http.Tokens:
+    return http.Tokens(
         access_token=make_jwt("jane@straufi.com", expires_in),
         refresh_token=refresh_token,
         refresh_token_expires_at=datetime.now(UTC) + timedelta(days=30),
@@ -46,15 +42,14 @@ def test_keyring_login_refresh_and_logout(monkeypatch, config_dir, memory_keyrin
     # Expiring token triggers a refresh.
     auth.login(make_tokens("refresh-2", expires_in=timedelta(seconds=30)))
     refreshed = make_tokens("refresh-3")
-    monkeypatch.setattr(api, "refresh", lambda rt: refreshed)
+    monkeypatch.setattr(http, "refresh", lambda rt: refreshed)
 
     assert auth.access_token() == refreshed.access_token
     assert credentials.load().refresh_token == "refresh-3"  # pyright: ignore[reportOptionalMemberAccess]
 
     # Logout removes credentials.
-    monkeypatch.setattr(api, "sign_out", lambda rt: None)
-    result = runner.invoke(app, ["logout"])
-    assert result.exit_code == 0 and "Logged out" in result.output
+    monkeypatch.setattr(http, "sign_out", lambda rt: None)
+    auth_command.logout()
     assert memory_keyring.passwords == {}
     assert auth.access_token() is None
 
@@ -77,9 +72,9 @@ def test_revoked_refresh_token_clears_session(monkeypatch):
     auth.login(make_tokens("refresh-1", expires_in=timedelta(seconds=30)))
 
     def fail_refresh(_):
-        raise api.GatewayError("Revoked", status=401)
+        raise http.GatewayError("Revoked", status=401)
 
-    monkeypatch.setattr(api, "refresh", fail_refresh)
+    monkeypatch.setattr(http, "refresh", fail_refresh)
 
     with pytest.raises(auth.SessionExpiredError):
         auth.access_token()

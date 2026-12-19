@@ -8,14 +8,25 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from straufi.cli import app, commands
-from straufi.cli.api import api
-from straufi.cli.api import client as api_client
-from straufi.cli.api.client import StraufiClient
-from straufi.cli.auth import auth
-from straufi.cli.commands import _common
-from straufi.cli.commands import backtest as backtest_command
-from straufi.cli.commands import build as build_command
+from straufi.cli import auth, http
+from straufi.cli import client as api_client
+from straufi.cli.client import StraufiClient
+from straufi.cli.commands import (
+    _common,
+    account,
+    init,
+)
+from straufi.cli.commands import (
+    backtest as backtest_command,
+)
+from straufi.cli.commands import (
+    build as build_command,
+)
+from straufi.cli.commands import (
+    strategy as strategy_command,
+)
+from straufi.cli.main import app
+from straufi.lib.errors import StraufiError
 
 runner = CliRunner()
 NOW = "2026-10-01T10:00:00Z"
@@ -113,15 +124,15 @@ def client(monkeypatch):
     stub.get_backtest.return_value = backtest()
     stub.cancel_backtest.return_value = backtest()
     stub.list_simulations.return_value = [simulation()]
-    stub.get_usage.return_value = None
+    stub.get_usage.return_value = {"backtestHours": {"used": 0}, "builds": {"used": 0}}
 
-    for module in (api_client, *(getattr(commands, name) for name in commands.__all__)):
+    for module in (api_client, account, backtest_command, build_command, init, strategy_command):
         if hasattr(module, "StraufiClient"):
             monkeypatch.setattr(module, "StraufiClient", lambda: stub)
 
     monkeypatch.setattr(build_command, "POLL_SECONDS", 0)
     monkeypatch.setattr(backtest_command, "POLL_SECONDS", 0)
-    monkeypatch.setattr(api, "upload", Mock())
+    monkeypatch.setattr(http, "upload", Mock())
     return stub
 
 
@@ -156,7 +167,7 @@ def test_build_upload_reuse_and_quota(project, client):
     result = invoke("build", "-p", project)
     assert result.exit_code == 0, result.output
 
-    data = api.upload.call_args.args[2]  # pyright: ignore[reportFunctionMemberAccess]
+    data = http.upload.call_args.args[2]  # pyright: ignore[reportFunctionMemberAccess]
     build_id, _, checksum, size, python = client.commit_build.call_args.args
     assert (build_id, checksum, size) == ("build-1", hashlib.sha256(data).hexdigest(), len(data))
 
@@ -238,7 +249,7 @@ def test_status_usage_and_instruments(project, client):
 def test_client_http_error_handling(monkeypatch):
     def mock_response(response: httpx.Response):
         transport = httpx.MockTransport(lambda _: response)
-        monkeypatch.setattr(api, "_get_http_client", lambda: httpx.Client(transport=transport))
+        monkeypatch.setattr(http, "_get_http_client", lambda: httpx.Client(transport=transport))
         monkeypatch.setenv("STRAUFI_TOKEN", "token")
 
     mock_response(httpx.Response(401, json={"message": "Expired"}))
@@ -246,9 +257,9 @@ def test_client_http_error_handling(monkeypatch):
         StraufiClient().list_builds("strategy-1")
 
     mock_response(httpx.Response(404, json={"message": "Not found"}))
-    with pytest.raises(api.StraufiError, match="belongs to another account"):
+    with pytest.raises(StraufiError, match="belongs to another account"):
         StraufiClient().get_strategy("strategy-1")
 
     mock_response(httpx.Response(502, text="<html>Bad gateway</html>"))
-    with pytest.raises(api.GatewayError, match="HTTP 502"):
+    with pytest.raises(http.GatewayError, match="HTTP 502"):
         StraufiClient().get_build("build-1")

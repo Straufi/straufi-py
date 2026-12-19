@@ -2,7 +2,7 @@ import math
 import numbers
 from datetime import UTC, datetime
 
-from .errors import ValidationError
+from straufi.lib.errors import ValidationError
 
 
 def text(value: object, field: str) -> str:

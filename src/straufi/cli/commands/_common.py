@@ -3,11 +3,11 @@ import re
 import webbrowser
 from datetime import UTC, datetime
 
-from ...lib.errors import StraufiError
-from .. import ui
-from ..api import StraufiClient, get_webapp_url
-from ..local import project
-from ..models import Budget, Build, BuildStatus, Strategy
+from straufi.cli import http, ui
+from straufi.cli.client import StraufiClient
+from straufi.cli.local import project
+from straufi.cli.models import Budget, Build, BuildStatus, Strategy
+from straufi.lib.errors import StraufiError
 
 _BUDGET_PATTERN = re.compile(r"(?P<broker>[A-Za-z0-9_-]+):(?P<assets>.+)")
 _ASSET_PATTERN = re.compile(r"(?P<asset>[A-Za-z0-9]+)=(?P<amount>.+)")
@@ -15,7 +15,7 @@ _ASSET_PATTERN = re.compile(r"(?P<asset>[A-Za-z0-9]+)=(?P<amount>.+)")
 
 def open_webapp(found: project.Project, page: str) -> None:
     """Open a strategy page in the browser, or print its URL if no browser is available."""
-    url = f"{get_webapp_url()}/strategies/{found.strategy_id}/{page}"
+    url = f"{http.get_webapp_url()}/strategies/{found.strategy_id}/{page}"
     opened = webbrowser.open(url)
 
     if opened:

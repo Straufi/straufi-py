@@ -2,7 +2,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from ...lib.errors import StraufiError
+from straufi.lib.errors import StraufiError
 
 
 class GitError(StraufiError):

@@ -1,14 +1,16 @@
 import time
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
-from ...lib.errors import StraufiError
-from .. import ui
-from ..api import StraufiClient, api
-from ..local import package, project
-from ..models import Build, BuildStatus
-from . import usage
+from straufi.cli import http, ui
+from straufi.cli.client import StraufiClient
+from straufi.cli.commands import account
+from straufi.cli.local import package, project
+from straufi.cli.models import Build, BuildStatus
+from straufi.cli.options import JsonOption, ProjectOption
+from straufi.lib.errors import StraufiError
 
 POLL_SECONDS = 2.0
 
@@ -45,9 +47,9 @@ def _prepare_package(found: project.Project) -> package.Package:
 def _find_matching_build(client: StraufiClient, found: project.Project, packaged: package.Package) -> Build | None:
     """Return an existing build matching the current archive checksum and Python version, if any."""
     py_version = project.python_version()
-    for build in client.list_builds(found.strategy_id, BuildStatus.AVAILABLE):
-        if build.get("uploadChecksum") == packaged.sha256 and build.get("pythonVersion") == py_version:
-            return build
+    for existing in client.list_builds(found.strategy_id, BuildStatus.AVAILABLE):
+        if existing.get("uploadChecksum") == packaged.sha256 and existing.get("pythonVersion") == py_version:
+            return existing
     return None
 
 
@@ -78,10 +80,10 @@ def _check_quota(client: StraufiClient) -> None:
     """Check the hourly build quota before uploading."""
     try:
         quota = client.get_usage()
-    except api.GatewayError:
+    except http.GatewayError:
         return  # Let Straufi enforce quota if the usage endpoint fails.
 
-    if quota is None or usage.remaining_quota(builds := quota["builds"]) != 0:
+    if account.remaining_quota(builds := quota["builds"]) != 0:
         return
 
     resets_at = builds.get("resetsAt")
@@ -89,7 +91,12 @@ def _check_quota(client: StraufiClient) -> None:
     raise StraufiError(f"Hourly build limit reached ({builds.get('limit')} builds){frees_up}.")
 
 
-def run(path: Path, dry_run: bool) -> None:
+def build(
+    path: ProjectOption = Path("."),
+    dry_run: Annotated[bool, typer.Option(help="Validate and list files without uploading or building.")] = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Package and build the strategy on Straufi."""
     found = project.find_project(path)
     packaged = _prepare_package(found)
     package_info = {"files": packaged.files, "checksum": packaged.sha256, "sizeBytes": len(packaged.data)}
@@ -115,7 +122,7 @@ def run(path: Path, dry_run: bool) -> None:
 
     with ui.spinner("Uploading"):
         created = client.create_build(found.strategy_id)
-        api.upload(created["uploadUrl"], created["uploadHeaders"], packaged.data)
+        http.upload(created["uploadUrl"], created["uploadHeaders"], packaged.data)
         committed = client.commit_build(
             created["build"]["id"],
             project.build_manifest(found),

@@ -5,11 +5,11 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from .frequency import Every, Frequency
-from .indicators import Indicator
-from .instrument import Instrument
-from .lib import checks, durations
-from .lib.errors import ValidationError
+from straufi.frequency import Every, Frequency
+from straufi.indicators import Indicator
+from straufi.instrument import Instrument
+from straufi.lib import checks, durations
+from straufi.lib.errors import ValidationError
 
 RESERVED_COLUMNS = ("timestamp", "instrument", "open", "high", "low", "close", "volume")
 

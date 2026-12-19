@@ -1,3 +1,4 @@
+import os
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
@@ -5,11 +6,20 @@ from typing import Any
 
 import httpx
 
-from ... import __version__
-from ...lib.errors import StraufiError
-from .url import get_api_url
+from straufi import __version__
+from straufi.lib.errors import StraufiError
 
+_DEFAULT_WEBAPP_URL = "https://app.straufi.com"
+_DEFAULT_API_URL = "https://api.straufi.com"
 TIMEOUT = 30
+
+
+def get_webapp_url() -> str:
+    return (os.environ.get("STRAUFI_WEBAPP_URL") or _DEFAULT_WEBAPP_URL).rstrip("/")
+
+
+def get_api_url() -> str:
+    return (os.environ.get("STRAUFI_API_URL") or _DEFAULT_API_URL).rstrip("/")
 
 
 class GatewayError(StraufiError):

@@ -6,16 +6,16 @@ from collections.abc import Iterable, Iterator
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from .config import Config
-from .enums import OrderSide, OrderType
-from .instrument import Balance, Instrument
-from .lib.errors import NotRunningError, ValidationError
-from .order import Order
+from straufi.config import Config
+from straufi.enums import OrderSide, OrderType
+from straufi.instrument import Balance, Instrument
+from straufi.lib.errors import NotRunningError, ValidationError
+from straufi.order import Order
 
 if TYPE_CHECKING:
     import pandas as pd
 
-    from .lib.runtime import RunContext
+    from straufi.lib.runtime import RunContext
 
 type Orders = Order | Iterable[Orders]
 

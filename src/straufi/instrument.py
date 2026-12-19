@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
-from .lib import checks
+from straufi.lib import checks
 
 
 @dataclass(frozen=True, order=True)

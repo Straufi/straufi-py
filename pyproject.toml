@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.scripts]
-straufi = "straufi.cli:main"
+straufi = "straufi.cli.main:main"
 
 [dependency-groups]
 dev = ["pyright[nodejs]>=1.1.414", "pytest>=9.1", "ruff>=0.16"]
@@ -44,7 +44,11 @@ select = [
     "C4",  # comprehensions
     "PIE",
     "RUF",
+    "TID",
 ]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
 
 [tool.ruff.lint.isort]
 known-first-party = ["straufi"]

@@ -4,10 +4,10 @@ from dataclasses import dataclass, fields
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, NoReturn, SupportsFloat
 
-from .enums import OrderSide, OrderStatus, OrderTimeInForce, OrderType, _LooseEnum
-from .instrument import Instrument
-from .lib import checks
-from .lib.errors import ValidationError
+from straufi.enums import OrderSide, OrderStatus, OrderTimeInForce, OrderType, _LooseEnum
+from straufi.instrument import Instrument
+from straufi.lib import checks
+from straufi.lib.errors import ValidationError
 
 _LIMIT_TYPES = {
     OrderType.LIMIT,

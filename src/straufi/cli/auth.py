@@ -2,9 +2,18 @@ import os
 from dataclasses import replace
 from datetime import UTC, datetime
 
-from ..api import api
-from . import credentials
-from .errors import SessionExpiredError
+from straufi.cli import credentials, http
+from straufi.cli.credentials import Credentials, CredentialsError, SessionExpiredError, credentials_path
+
+__all__ = [
+    "Credentials",
+    "CredentialsError",
+    "SessionExpiredError",
+    "access_token",
+    "credentials_path",
+    "login",
+    "logout",
+]
 
 
 def access_token() -> str | None:
@@ -31,8 +40,8 @@ def access_token() -> str | None:
             raise SessionExpiredError()
 
         try:
-            tokens = api.refresh(creds.refresh_token)
-        except api.GatewayError as e:
+            tokens = http.refresh(creds.refresh_token)
+        except http.GatewayError as e:
             if e.status == 401:  # Token was revoked, expired, or reused.
                 credentials.remove()
                 raise SessionExpiredError() from None
@@ -47,15 +56,15 @@ def access_token() -> str | None:
         return credentials.save(refreshed).access_token
 
 
-def login(tokens: api.Tokens) -> tuple[credentials.Credentials, credentials.Credentials | None]:
+def login(tokens: http.Tokens) -> tuple[Credentials, Credentials | None]:
     """Save new credentials and return `(new, previous)` so the caller can revoke the old session."""
     with credentials.lock():
         previous = credentials.load_or_none()
-        saved = credentials.save(credentials.Credentials.from_tokens(tokens))
+        saved = credentials.save(Credentials.from_tokens(tokens))
         return saved, previous
 
 
-def logout() -> credentials.Credentials | None:
+def logout() -> Credentials | None:
     """Delete stored credentials and return them so the caller can revoke the session."""
     with credentials.lock():
         previous = credentials.load_or_none()

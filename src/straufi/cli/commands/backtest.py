@@ -1,39 +1,55 @@
 import time
 from collections.abc import Collection
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import typer
 
-from ...lib.errors import StraufiError
-from .. import ui
-from ..api import StraufiClient, get_webapp_url
-from ..local import project
-from ..models import Backtest, InstrumentInfo, Metrics, Simulation, SimulationStatus
-from ._common import get_build, open_webapp, parse_budget, parse_date
+from straufi.cli import http, ui
+from straufi.cli.client import StraufiClient
+from straufi.cli.commands._common import get_build, open_webapp, parse_budget, parse_date
+from straufi.cli.local import project
+from straufi.cli.models import Backtest, InstrumentInfo, Metrics, Simulation, SimulationStatus
+from straufi.cli.options import BudgetOption, JsonOption, ProjectOption, SummaryOption
+from straufi.lib.errors import StraufiError
 
 POLL_SECONDS = 3.0
 
 _METRIC_SERIES = ("portfolioValue", "buyAndHold", "pnl", "fees")
 """Large per-tick metric series omitted in --summary output."""
 
+app = typer.Typer(no_args_is_help=False)
 
+
+@app.callback(invoke_without_command=True)
 def run(
-    path: Path,
-    start: str | None,
-    end: str | None,
-    budget: list[str],
-    build_id: str | None,
-    wait: bool,
+    ctx: typer.Context,
+    path: ProjectOption = Path("."),
+    start: Annotated[
+        str | None, typer.Option(metavar="DATE", help="Backtest start date in UTC, e.g. 2025-01-01.")
+    ] = None,
+    end: Annotated[str | None, typer.Option(metavar="DATE", help="Backtest end date in UTC, e.g. 2025-07-01.")] = None,
+    budget: BudgetOption = None,
+    build_id: Annotated[
+        str | None, typer.Option("--build", metavar="ID", help="Build ID to test (defaults to latest).")
+    ] = None,
+    wait: Annotated[
+        bool, typer.Option(help="Wait for completion and show results. Ctrl+C cancels the backtest.")
+    ] = False,
+    json_output: JsonOption = False,
 ) -> None:
-    """Start a backtest, or open the backtest page in the browser if no options were given."""
-    found = project.find_project(path)
+    """Run a backtest on historical data, or open the backtest page in your browser if no options are passed."""
+    if ctx.invoked_subcommand is not None:
+        return
 
-    if start is None and end is None and not budget and build_id is None and not wait:
+    found = project.find_project(path)
+    budget_list = budget or []
+
+    if start is None and end is None and not budget_list and build_id is None and not wait:
         open_webapp(found, "backtests/new")
         return
 
-    missing = [option for option, value in (("--start", start), ("--end", end), ("--budget", budget)) if not value]
+    missing = [option for option, value in (("--start", start), ("--end", end), ("--budget", budget_list)) if not value]
     if missing or start is None or end is None:
         raise StraufiError(
             f"Missing required options: {', '.join(missing)}. "
@@ -45,7 +61,7 @@ def run(
     if start_date >= end_date:
         raise StraufiError("--end must be after --start.")
 
-    parsed_budget = parse_budget(budget)
+    parsed_budget = parse_budget(budget_list)
     client = StraufiClient()
 
     with ui.spinner("Starting backtest"):
@@ -69,6 +85,162 @@ def run(
     if (status := get_status(simulations)) != SimulationStatus.COMPLETED:
         ui.error(f"Backtest {backtest['id']} {status}{_format_failure(simulations)}")
         raise typer.Exit(1)
+
+
+@app.command("list")
+def list_backtests(
+    path: ProjectOption = Path("."),
+    limit: Annotated[int, typer.Option(min=1, max=100, help="Maximum number of recent backtests to fetch.")] = 20,
+    status: Annotated[SimulationStatus | None, typer.Option(help="Filter by simulation status.")] = None,
+    json_output: JsonOption = False,
+) -> None:
+    """List recent backtests."""
+    found = project.find_project(path)
+    client = StraufiClient()
+    backtests = client.list_backtests(found.strategy_id, limit)
+
+    statuses: dict[str, SimulationStatus] = {}
+    if status is not None:
+        # Status lives on simulations, so only fetch simulations for backtests matching the finished state.
+        for backtest in backtests:
+            if ("finishedAt" in backtest) == status.is_finished:
+                statuses[backtest["id"]] = get_status(client.list_simulations(backtest["id"]))
+
+        backtests = [backtest for backtest in backtests if statuses.get(backtest["id"]) == status]
+
+    if not backtests:
+        if status is None:
+            ui.info("No backtests found. Run `straufi backtest` to start one.")
+        else:
+            ui.info(f"No {status} backtests found in the last {limit} runs.")
+    else:
+        columns = ["Backtest", "Period", "Finished"]
+        if status:
+            columns.append("Status")
+
+        rows = []
+        for backtest in backtests:
+            finished_at = backtest.get("finishedAt")
+            row = [
+                backtest["id"],
+                f"{_format_date(backtest['startDate'])} → {_format_date(backtest['endDate'])}",
+                ui.format_time(finished_at) if finished_at else "not yet",
+            ]
+            if status:
+                row.append(str(statuses[backtest["id"]]))
+            rows.append(row)
+
+        ui.table(columns, rows)
+
+    ui.result({"backtests": backtests})
+
+
+@app.command("show")
+def show(
+    backtest_id: Annotated[str, typer.Argument(help="Backtest ID.")],
+    summary: SummaryOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Show status, metrics, and trades for a backtest."""
+    client = StraufiClient()
+    backtest = client.get_backtest(backtest_id)
+    simulations = client.list_simulations(backtest_id)
+
+    _render_backtest(backtest, simulations, include_trades=not summary)
+    ui.result(_build_json_result(backtest, simulations, summary))
+
+
+@app.command("wait")
+def wait(
+    backtest_ids: Annotated[
+        list[str],
+        typer.Argument(help="Backtest IDs to wait for.", show_default=False),
+    ],
+    summary: SummaryOption = False,
+    json_output: JsonOption = False,
+) -> None:
+    """Wait for backtests to finish and display results. Exits non-zero if any fails.
+
+    Ctrl+C stops waiting without canceling the running backtests.
+    """
+    client = StraufiClient()
+
+    try:
+        results = _poll_until_finished(client, backtest_ids)
+    except KeyboardInterrupt:
+        ui.warning("Stopped waiting. Backtests are still running; use `straufi backtest cancel <id>` to stop one.")
+        raise typer.Exit(130) from None
+
+    shown = []
+    failed = []
+
+    for backtest_id in backtest_ids:
+        backtest = client.get_backtest(backtest_id)
+        simulations = results[backtest_id]
+
+        if len(backtest_ids) > 1:
+            ui.info("")
+
+        _render_backtest(backtest, simulations, include_trades=not summary)
+        shown.append(_build_json_result(backtest, simulations, summary))
+
+        if (status := get_status(simulations)) != SimulationStatus.COMPLETED:
+            failed.append(f"Backtest {backtest_id} {status}{_format_failure(simulations)}")
+
+    ui.result({"backtests": shown})
+
+    for message in failed:
+        ui.error(message)
+
+    if failed:
+        raise typer.Exit(1)
+
+
+@app.command("logs")
+def logs(
+    backtest_id: Annotated[str, typer.Argument(help="Backtest ID.")],
+    source: Annotated[
+        list[str] | None,
+        typer.Option("--source", help="Filter logs by source (stdout, stderr, or runner). Repeatable."),
+    ] = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show strategy logs from a backtest with simulated timestamps."""
+    sources: Collection[str] = set(source or ())
+    client = StraufiClient()
+    simulations = sorted(client.list_simulations(backtest_id), key=lambda sim: sim["createdAt"])
+    shown: list[dict[str, Any]] = []
+
+    for simulation in simulations:
+        if len(simulations) > 1:
+            ui.info(f"Simulation {simulation['id']} ({ui.format_budget(simulation['budget'])}):")
+
+        for entry in client.list_simulation_logs(simulation["id"]):
+            if sources and entry["source"] not in sources:
+                continue
+
+            ui.log(ui.format_utc(entry["ts"]), entry["source"], entry["message"])
+            shown.append({"simulationId": simulation["id"], **entry})
+
+    if not shown:
+        suffix = f" for {', '.join(sources)}." if sources else "."
+        ui.info(f"No logs found{suffix}")
+
+    ui.result({"logs": shown})
+
+
+@app.command("cancel")
+def cancel(
+    backtest_id: Annotated[str, typer.Argument(help="Backtest ID.")],
+    json_output: JsonOption = False,
+) -> None:
+    """Cancel a running backtest."""
+    client = StraufiClient()
+    backtest = client.cancel_backtest(backtest_id)
+    simulations = client.list_simulations(backtest_id)
+
+    ui.success(f"Canceled backtest {backtest_id}")
+    ui.result(_build_json_result(backtest, simulations))
 
 
 def _wait_and_cancel_on_interrupt(client: StraufiClient, backtest: Backtest) -> tuple[Backtest, list[Simulation]]:
@@ -112,125 +284,6 @@ def _poll_until_finished(client: StraufiClient, backtest_ids: list[str]) -> dict
     label = "Backtest" if len(backtest_ids) == 1 else f"{len(backtest_ids)} backtests"
     ui.success(f"{label} finished in {ui.format_duration(time.monotonic() - started)}")
     return results
-
-
-def wait(backtest_ids: list[str], summary: bool) -> None:
-    """Wait for backtests to finish and show their results. Exits non-zero if any failed."""
-    client = StraufiClient()
-
-    try:
-        results = _poll_until_finished(client, backtest_ids)
-    except KeyboardInterrupt:
-        ui.warning("Stopped waiting. Backtests are still running; use `straufi backtest cancel <id>` to stop one.")
-        raise typer.Exit(130) from None
-
-    shown = []
-    failed = []
-
-    for backtest_id in backtest_ids:
-        backtest = client.get_backtest(backtest_id)
-        simulations = results[backtest_id]
-
-        if len(backtest_ids) > 1:
-            ui.info("")
-
-        _render_backtest(backtest, simulations, include_trades=not summary)
-        shown.append(_build_json_result(backtest, simulations, summary))
-
-        if (status := get_status(simulations)) != SimulationStatus.COMPLETED:
-            failed.append(f"Backtest {backtest_id} {status}{_format_failure(simulations)}")
-
-    ui.result({"backtests": shown})
-
-    for message in failed:
-        ui.error(message)
-
-    if failed:
-        raise typer.Exit(1)
-
-
-def list_backtests(path: Path, limit: int, status: SimulationStatus | None = None) -> None:
-    """List recent backtests for the strategy, optionally filtered by status."""
-    found = project.find_project(path)
-    client = StraufiClient()
-    backtests = client.list_backtests(found.strategy_id, limit)
-
-    statuses: dict[str, SimulationStatus] = {}
-    if status is not None:
-        # Status lives on simulations, so only fetch simulations for backtests matching the finished state.
-        for backtest in backtests:
-            if ("finishedAt" in backtest) == status.is_finished:
-                statuses[backtest["id"]] = get_status(client.list_simulations(backtest["id"]))
-
-        backtests = [backtest for backtest in backtests if statuses.get(backtest["id"]) == status]
-
-    if not backtests:
-        if status is None:
-            ui.info("No backtests found. Run `straufi backtest` to start one.")
-        else:
-            ui.info(f"No {status} backtests found in the last {limit} runs.")
-    else:
-        columns = ["Backtest", "Period", "Finished"]
-        if status:
-            columns.append("Status")
-
-        rows = []
-        for backtest in backtests:
-            finished_at = backtest.get("finishedAt")
-            row = [
-                backtest["id"],
-                f"{_format_date(backtest['startDate'])} → {_format_date(backtest['endDate'])}",
-                ui.format_time(finished_at) if finished_at else "not yet",
-            ]
-            if status:
-                row.append(str(statuses[backtest["id"]]))
-            rows.append(row)
-
-        ui.table(columns, rows)
-
-    ui.result({"backtests": backtests})
-
-
-def show(backtest_id: str, summary: bool = False) -> None:
-    client = StraufiClient()
-    backtest = client.get_backtest(backtest_id)
-    simulations = client.list_simulations(backtest_id)
-
-    _render_backtest(backtest, simulations, include_trades=not summary)
-    ui.result(_build_json_result(backtest, simulations, summary))
-
-
-def logs(backtest_id: str, sources: Collection[str]) -> None:
-    """Print simulation logs for a backtest using simulated timestamps."""
-    client = StraufiClient()
-    simulations = sorted(client.list_simulations(backtest_id), key=lambda sim: sim["createdAt"])
-    shown: list[dict[str, Any]] = []
-
-    for simulation in simulations:
-        if len(simulations) > 1:
-            ui.info(f"Simulation {simulation['id']} ({ui.format_budget(simulation['budget'])}):")
-
-        for entry in client.list_simulation_logs(simulation["id"]):
-            if sources and entry["source"] not in sources:
-                continue
-
-            ui.log(ui.format_utc(entry["ts"]), entry["source"], entry["message"])
-            shown.append({"simulationId": simulation["id"], **entry})
-
-    if not shown:
-        suffix = f" for {', '.join(sources)}." if sources else "."
-        ui.info(f"No logs found{suffix}")
-
-    ui.result({"logs": shown})
-
-
-def cancel(backtest_id: str) -> None:
-    client = StraufiClient()
-    backtest = client.cancel_backtest(backtest_id)
-    simulations = client.list_simulations(backtest_id)
-
-    ui.success(f"Canceled backtest {backtest_id}")
-    ui.result(_build_json_result(backtest, simulations))
 
 
 def get_status(simulations: list[Simulation]) -> SimulationStatus:
@@ -288,7 +341,7 @@ def _summarize_simulation(simulation: Simulation) -> Any:
 
 
 def _webapp_url(backtest: Backtest) -> str:
-    return f"{get_webapp_url()}/strategies/{backtest['strategyId']}/backtests/{backtest['id']}"
+    return f"{http.get_webapp_url()}/strategies/{backtest['strategyId']}/backtests/{backtest['id']}"
 
 
 def _format_instrument(info: InstrumentInfo) -> str:

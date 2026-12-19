@@ -2,9 +2,8 @@ from collections.abc import Iterator
 from datetime import datetime
 from typing import Any
 
-from ...lib.errors import StraufiError
-from .. import auth
-from ..models import (
+from straufi.cli import auth, http
+from straufi.cli.models import (
     Backtest,
     Budget,
     Build,
@@ -18,7 +17,7 @@ from ..models import (
     StrategyMode,
     Usage,
 )
-from . import api
+from straufi.lib.errors import StraufiError
 
 
 class StraufiClient:
@@ -29,9 +28,10 @@ class StraufiClient:
         token = auth.access_token()
         if token is None:
             raise StraufiError("You are not logged in. Run `straufi login` first.")
+
         try:
-            return api.request(method, path, body, query, token)
-        except api.GatewayError as e:
+            return http.request(method, path, body, query, token)
+        except http.GatewayError as e:
             if e.status == 401:
                 raise auth.SessionExpiredError() from None
             raise
@@ -40,7 +40,7 @@ class StraufiClient:
         """Fetch a single resource, raising a clear error on 404."""
         try:
             return self._request("GET", path)
-        except api.GatewayError as e:
+        except http.GatewayError as e:
             if e.status == 404:
                 raise StraufiError(f"{what} was not found or belongs to another account.") from None
             raise
@@ -121,10 +121,10 @@ class StraufiClient:
             if not (token := page.get("nextPageToken")):
                 return
 
-    def get_usage(self) -> Usage | None:
-        """Get the current account's usage quotas."""
+    def get_usage(self) -> Usage:
+        """Return account quota usage."""
         return self._request("GET", "/v1/usage")
 
     def list_instruments(self) -> list[InstrumentInfo]:
         """Return tradeable instruments (public endpoint, no login required)."""
-        return api.request("GET", "/v1/instruments")["instruments"]
+        return http.request("GET", "/v1/instruments")["instruments"]

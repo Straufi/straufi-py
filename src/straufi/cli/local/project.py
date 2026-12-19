@@ -8,10 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ...config import Config
-from ...lib import runtime
-from ...lib.errors import StraufiError
-from ...strategy import Strategy
+from straufi.config import Config
+from straufi.lib import runtime
+from straufi.lib.errors import StraufiError
+from straufi.strategy import Strategy
 
 _ENTRYPOINT_PATTERN = re.compile(r"^[A-Za-z_][\w.]*:[A-Za-z_]\w*$")
 _STRAUFI_DEPENDENCY = re.compile(r"\s*straufi(?![\w.-])", re.IGNORECASE)
@@ -174,7 +174,7 @@ def _run_git(project: Project, *args: str) -> str | None:
 
 def build_manifest(project: Project) -> dict[str, Any]:
     """Return build metadata submitted alongside the archive."""
-    from ... import __version__
+    from straufi import __version__
 
     result: dict[str, Any] = {"entrypoint": project.entrypoint, "straufi_version": __version__}
     if project.lockfile:

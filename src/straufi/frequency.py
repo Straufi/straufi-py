@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
-from .lib import checks, durations
-from .lib.errors import ValidationError
+from straufi.lib import checks, durations
+from straufi.lib.errors import ValidationError
 
 
 @dataclass(frozen=True)

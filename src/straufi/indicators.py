@@ -14,9 +14,9 @@ from dataclasses import dataclass, fields
 from enum import Enum
 from typing import Any, ClassVar
 
-from .enums import PriceType
-from .lib import checks
-from .lib.errors import ValidationError
+from straufi.enums import PriceType
+from straufi.lib import checks
+from straufi.lib.errors import ValidationError
 
 MAX_PERIOD = 500
 """Maximum indicator period in candles."""

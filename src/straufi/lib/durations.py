@@ -1,7 +1,7 @@
 import re
 from datetime import timedelta
 
-from .errors import ValidationError
+from straufi.lib.errors import ValidationError
 
 MINUTES = (5, 10, 15, 20, 30)
 HOURS = (1, 2, 3, 4, 6, 12, 24)

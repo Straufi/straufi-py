@@ -3,15 +3,17 @@ import re
 from importlib import resources
 from pathlib import Path
 from string import Template
+from typing import Annotated
 
 import typer
 
-from ... import __version__
-from ...lib.errors import StraufiError
-from .. import ui
-from ..api import get_webapp_url
-from ..api.client import StrategyMode, StraufiClient
-from ..local import environment, git
+from straufi import __version__
+from straufi.cli import http, ui
+from straufi.cli.client import StraufiClient
+from straufi.cli.local import environment, git
+from straufi.cli.models import StrategyMode
+from straufi.cli.options import JsonOption
+from straufi.lib.errors import StraufiError
 
 _TEMPLATE_FILES = (
     ("pyproject.toml.tmpl", "pyproject.toml"),
@@ -34,7 +36,7 @@ def _to_class_name(directory: str) -> str:
 
 
 def _write_templates(path: Path, variables: dict[str, str]) -> None:
-    templates = resources.files(__package__) / ".." / "templates"
+    templates = resources.files("straufi.cli") / "templates"
     path.mkdir(parents=True, exist_ok=True)
 
     for template_name, target_name in _TEMPLATE_FILES:
@@ -78,13 +80,19 @@ def _relative_cd_path(path: Path) -> str | None:
         return str(path)
 
 
-def run(
-    path: Path,
-    name: str | None = None,
-    mode: StrategyMode = StrategyMode.PAPER,
-    install: bool = True,
-    create_repository: bool = True,
+def init(
+    path: Annotated[
+        Path, typer.Argument(help="Target directory for the new project (defaults to current directory).")
+    ] = Path("."),
+    name: Annotated[str | None, typer.Option(help="Strategy name (defaults to directory name).")] = None,
+    mode: Annotated[StrategyMode, typer.Option(help="Trading mode (paper or live).")] = StrategyMode.PAPER,
+    install: Annotated[bool, typer.Option(help="Create a virtual environment and install dependencies.")] = True,
+    create_repository: Annotated[
+        bool, typer.Option("--git/--no-git", help="Initialize a git repository and make an initial commit.")
+    ] = True,
+    json_output: JsonOption = False,
 ) -> None:
+    """Create a new Straufi strategy project."""
     path = path.resolve()
     if path.exists() and (not path.is_dir() or any(path.iterdir())):
         raise StraufiError(f"{path} already exists and is not empty")
@@ -102,7 +110,7 @@ def run(
         },
     )
 
-    url = f"{get_webapp_url()}/strategies/{strategy['id']}"
+    url = f"{http.get_webapp_url()}/strategies/{strategy['id']}"
     ui.success(f"Created strategy {strategy['displayName']} ({mode}) in {path}")
     ui.info(f"View at {url}")
 

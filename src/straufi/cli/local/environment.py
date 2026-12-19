@@ -9,7 +9,7 @@ from pathlib import Path
 
 import tomlkit
 
-from ...lib.errors import StraufiError
+from straufi.lib.errors import StraufiError
 
 MANAGERS = ("uv", "poetry", "pip")
 

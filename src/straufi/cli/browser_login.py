@@ -15,8 +15,8 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
-from ...lib.errors import StraufiError
-from . import api, url
+from straufi.cli import http
+from straufi.lib.errors import StraufiError
 
 _TIMEOUT = 5 * 60  # Seconds to wait for browser authorization.
 
@@ -33,14 +33,14 @@ def _generate_pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
-def login(show_url: Callable[[str, bool], None], open_browser: bool = True) -> api.Tokens:
+def login(show_url: Callable[[str, bool], None], open_browser: bool = True) -> http.Tokens:
     """Run the browser login flow and invoke `show_url(url, opened)` before waiting."""
     verifier, challenge = _generate_pkce_pair()
     state = secrets.token_urlsafe(32)
 
-    with _CallbackServer(state, exchange=lambda code: api.exchange_cli_code(code, verifier)) as server:
+    with _CallbackServer(state, exchange=lambda code: http.exchange_cli_code(code, verifier)) as server:
         query = urlencode({"port": server.port, "state": state, "code_challenge": challenge})
-        full_url = f"{url.get_webapp_url()}/cli/authorize?{query}"
+        full_url = f"{http.get_webapp_url()}/cli/authorize?{query}"
         opened = open_browser and webbrowser.open(full_url)
         show_url(full_url, opened)
         return server.wait(_TIMEOUT)
@@ -49,18 +49,18 @@ def login(show_url: Callable[[str, bool], None], open_browser: bool = True) -> a
 class _CallbackServer(HTTPServer):
     """Temporary HTTP server listening on 127.0.0.1 for the OAuth callback."""
 
-    def __init__(self, state: str, exchange: Callable[[str], api.Tokens]) -> None:
+    def __init__(self, state: str, exchange: Callable[[str], http.Tokens]) -> None:
         # Bind to 127.0.0.1 explicitly to match the webapp redirect target.
         super().__init__(("127.0.0.1", 0), _CallbackHandler)
         self.state = state
         self.exchange = exchange
-        self.outcome: api.Tokens | StraufiError | None = None
+        self.outcome: http.Tokens | StraufiError | None = None
 
     @property
     def port(self) -> int:
         return self.server_address[1]
 
-    def wait(self, timeout: float) -> api.Tokens:
+    def wait(self, timeout: float) -> http.Tokens:
         deadline = time.monotonic() + timeout
 
         while self.outcome is None:

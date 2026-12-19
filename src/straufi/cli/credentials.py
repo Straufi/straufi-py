@@ -4,7 +4,7 @@ import os
 import sys
 import tempfile
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -12,12 +12,22 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any
 
-from ..api import api
-from . import keyring
-from .errors import CredentialsError
+from straufi.cli import http
+from straufi.lib.errors import StraufiError
+
+KEYRING_SERVICE = "straufi"
 
 REFRESH_MARGIN = timedelta(seconds=60)
 """Refresh access tokens when they expire within this window."""
+
+
+class SessionExpiredError(StraufiError):
+    def __init__(self) -> None:
+        super().__init__("Your session expired. Run `straufi login` again.")
+
+
+class CredentialsError(StraufiError):
+    """Raised when stored credentials cannot be read."""
 
 
 class Storage(StrEnum):
@@ -44,7 +54,7 @@ class Credentials:
     storage: Storage = Storage.KEYRING
 
     @classmethod
-    def from_tokens(cls, tokens: api.Tokens) -> "Credentials":
+    def from_tokens(cls, tokens: http.Tokens) -> "Credentials":
         return cls(tokens.access_token, tokens.refresh_token, tokens.refresh_token_expires_at)
 
     @property
@@ -71,6 +81,44 @@ class Credentials:
             return {}
 
 
+def _keyring_get() -> tuple[str, str | None] | None:
+    """Return `(refresh_entry, access_token)` from the keyring, or None if not stored."""
+    import keyring
+    from keyring.errors import KeyringError, NoKeyringError
+
+    try:
+        refresh_entry = keyring.get_password(KEYRING_SERVICE, "refresh_token")
+        access_token = keyring.get_password(KEYRING_SERVICE, "access_token")
+    except NoKeyringError:
+        return None
+    except KeyringError as e:
+        raise CredentialsError(f"Could not read credentials from the system keyring: {e}") from None
+
+    return (refresh_entry, access_token) if refresh_entry is not None else None
+
+
+def _keyring_set(refresh_entry: str, access_token: str) -> bool:
+    """Store credentials in the keyring. Return False if no usable keyring is available."""
+    import keyring
+    from keyring.errors import KeyringError
+
+    try:
+        keyring.set_password(KEYRING_SERVICE, "refresh_token", refresh_entry)
+        keyring.set_password(KEYRING_SERVICE, "access_token", access_token)
+        return True
+    except KeyringError:
+        return False
+
+
+def _keyring_delete() -> None:
+    import keyring
+    from keyring.errors import KeyringError
+
+    for entry in ("refresh_token", "access_token"):
+        with suppress(KeyringError):  # Entry missing or no keyring available.
+            keyring.delete_password(KEYRING_SERVICE, entry)
+
+
 def _write_private_file(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")  # Created with 0600
@@ -90,18 +138,18 @@ def save(credentials: Credentials) -> Credentials:
 
     # Store as two keyring entries to stay under Windows' ~1280-char limit per secret.
     # Write the refresh token first so a crash between writes can still recover via refresh.
-    if credentials.storage == Storage.KEYRING and keyring.set(json.dumps(payload), credentials.access_token or ""):
+    if credentials.storage == Storage.KEYRING and _keyring_set(json.dumps(payload), credentials.access_token or ""):
         path.unlink(missing_ok=True)
         return credentials
 
     credentials.storage = Storage.FILE
-    keyring.delete()  # Remove any partial keyring entries.
+    _keyring_delete()  # Remove any partial keyring entries.
     _write_private_file(path, json.dumps({**payload, "access_token": credentials.access_token}))
     return credentials
 
 
 def remove() -> None:
-    keyring.delete()
+    _keyring_delete()
     credentials_path().unlink(missing_ok=True)
 
 
@@ -111,7 +159,7 @@ def load() -> Credentials | None:
         if credentials_path().exists():
             data = json.loads(credentials_path().read_text())
             storage = Storage.FILE
-        elif entries := keyring.get():
+        elif entries := _keyring_get():
             refresh_entry, access_token = entries
             data = {**json.loads(refresh_entry), "access_token": access_token}
             storage = Storage.KEYRING
