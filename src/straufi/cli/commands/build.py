@@ -76,19 +76,32 @@ def _wait_for_build(client: StraufiClient, current: Build) -> Build:
     return current
 
 
-def _check_quota(client: StraufiClient) -> None:
-    """Check the hourly build quota before uploading."""
+def _check_quota(client: StraufiClient, package_size: int) -> None:
+    """Check build quotas and upload size before uploading."""
     try:
-        quota = client.get_usage()
+        usage = client.get_usage()
     except http.GatewayError:
         return  # Let Straufi enforce quota if the usage endpoint fails.
 
-    if account.remaining_quota(builds := quota["builds"]) != 0:
-        return
+    builds = usage["builds"]
+    hourly = builds["hourly"]
+    if account.remaining_quota(hourly) == 0:
+        resets_at = hourly.get("resetsAt")
+        frees_up = f". Next slot opens at {ui.format_time(resets_at)}" if resets_at else ""
+        raise StraufiError(f"Hourly build limit reached ({hourly.get('limit')} builds){frees_up}.")
 
-    resets_at = builds.get("resetsAt")
-    frees_up = f". Next slot opens at {ui.format_time(resets_at)}" if resets_at else ""
-    raise StraufiError(f"Hourly build limit reached ({builds.get('limit')} builds){frees_up}.")
+    in_progress = builds["inProgress"]
+    if account.remaining_quota(in_progress) == 0:
+        raise StraufiError(
+            f"Concurrent build limit reached ({in_progress.get('limit')} in progress). "
+            "Wait for a running build to finish."
+        )
+
+    max_upload = builds["maxUploadBytes"]
+    if max_upload and package_size > max_upload:
+        raise StraufiError(
+            f"Package size ({ui.format_size(package_size)}) exceeds the {ui.format_size(max_upload)} upload limit."
+        )
 
 
 def build(
@@ -118,7 +131,7 @@ def build(
         return
 
     with ui.spinner("Checking build quota"):
-        _check_quota(client)
+        _check_quota(client, len(packaged.data))
 
     with ui.spinner("Uploading"):
         created = client.create_build(found.strategy_id)

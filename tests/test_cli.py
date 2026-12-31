@@ -79,6 +79,31 @@ def simulation(status: str = "created", progress: float = 0, **overrides: Any) -
     return {**defaults, **overrides}
 
 
+def usage(**overrides: Any) -> dict[str, Any]:
+    defaults = {
+        "plan": "FREE",
+        "strategies": {
+            "total": {"used": 0},
+            "active": {"used": 0},
+            "minFrequencyMinutes": 60,
+        },
+        "liveTrading": {
+            "enabled": False,
+            "budgetUsd": {},
+        },
+        "backtests": {
+            "hours": {"used": 0},
+            "minAgeDays": 0,
+        },
+        "builds": {
+            "hourly": {"used": 0},
+            "inProgress": {"used": 0},
+            "maxUploadBytes": 10 * 1024 * 1024,
+        },
+    }
+    return {**defaults, **overrides}
+
+
 METRICS = {
     "portfolioValue": [
         {"date": "2025-01-01T00:00:00.000Z", "values": {"value": 10000}},
@@ -124,7 +149,7 @@ def client(monkeypatch):
     stub.get_backtest.return_value = backtest()
     stub.cancel_backtest.return_value = backtest()
     stub.list_simulations.return_value = [simulation()]
-    stub.get_usage.return_value = {"backtestHours": {"used": 0}, "builds": {"used": 0}}
+    stub.get_usage.return_value = usage()
 
     for module in (api_client, account, backtest_command, build_command, init, strategy_command):
         if hasattr(module, "StraufiClient"):
@@ -180,12 +205,25 @@ def test_build_upload_reuse_and_quota(project, client):
 
     # Exhausted quota blocks upload.
     client.list_builds.return_value = []
-    client.get_usage.return_value = {
-        "backtestHours": {"used": 0},
-        "builds": {"used": 20, "limit": 20, "resetsAt": NOW},
-    }
+    client.get_usage.return_value = usage(
+        builds={
+            "hourly": {"used": 20, "limit": 20, "resetsAt": NOW},
+            "inProgress": {"used": 0, "limit": 2},
+            "maxUploadBytes": 10 * 1024 * 1024,
+        }
+    )
     result = invoke("build", "-p", project)
     assert result.exit_code == 1 and "Hourly build limit reached" in result.output
+
+    client.get_usage.return_value = usage(
+        builds={
+            "hourly": {"used": 1, "limit": 20},
+            "inProgress": {"used": 2, "limit": 2},
+            "maxUploadBytes": 10 * 1024 * 1024,
+        }
+    )
+    result = invoke("build", "-p", project)
+    assert result.exit_code == 1 and "Concurrent build limit reached" in result.output
 
 
 def test_backtest_run_show_and_summary(project, client):
@@ -232,11 +270,46 @@ def test_status_usage_and_instruments(project, client):
     status_out = json.loads(invoke("status", "-p", project, "--json").stdout)
     assert status_out["strategy"]["id"] == "strategy-1"
 
-    client.get_usage.return_value = {
-        "backtestHours": {"used": 1200, "limit": 5000, "resetsAt": NOW},
-        "builds": {"used": 3, "limit": 20},
-    }
-    assert "1,200 used, 3,800 left of 5,000" in invoke("usage").output
+    client.get_usage.return_value = usage(
+        plan="ESSENTIALS",
+        strategies={
+            "total": {"used": 3, "limit": 10},
+            "active": {"used": 1, "limit": 5},
+            "minFrequencyMinutes": 15,
+        },
+        liveTrading={
+            "enabled": True,
+            "budgetUsd": {"used": 1200.5, "limit": 5000},
+        },
+        backtests={
+            "hours": {"used": 1200, "limit": 5000, "resetsAt": NOW},
+            "minAgeDays": 7,
+        },
+        builds={
+            "hourly": {"used": 3, "limit": 20},
+            "inProgress": {"used": 1, "limit": 2},
+            "maxUploadBytes": 10 * 1024 * 1024,
+        },
+    )
+    usage_output = invoke("usage").output
+    assert "Essentials" in usage_output
+    assert "3 used, 7 left of 10" in usage_output
+    assert "1 used, 4 left of 5" in usage_output
+    assert "15 minutes" in usage_output
+    assert "1,200.50 USD used, 3,799.50 USD left of 5,000 USD" in usage_output
+    assert "1,200 used, 3,800 left of 5,000" in usage_output
+    assert "7 days" in usage_output
+    assert "3 used, 17 left of 20" in usage_output
+    assert "1 used, 1 left of 2" in usage_output
+    assert "10.0 MB" in usage_output
+
+    client.get_usage.return_value = usage(plan="FREE")
+    free_output = invoke("usage").output
+    assert "Free" in free_output
+    assert "disabled" in free_output
+    assert "Live budget" not in free_output
+    assert "1 hour" in free_output
+    assert "none" in free_output
 
     client.list_instruments.return_value = [
         {"base": "ETH", "quote": "USDT", "broker": "binance"},

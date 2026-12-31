@@ -150,6 +150,13 @@ class ExecutionLog(TypedDict):
     truncated: bool
 
 
+class Plan(StrEnum):
+    FREE = "FREE"
+    STARTER = "STARTER"
+    ESSENTIALS = "ESSENTIALS"
+    ADVANCED = "ADVANCED"
+
+
 class Quota(TypedDict):
     used: int
     limit: NotRequired[int]
@@ -158,10 +165,38 @@ class Quota(TypedDict):
     """Reset timestamp (full reset for backtest hours, next slot for rolling hourly builds)."""
 
 
-class Usage(TypedDict):
-    """Account quota usage returned by `GET /v1/usage`."""
+class BudgetQuota(TypedDict):
+    used: NotRequired[float]
+    limit: NotRequired[int]
 
-    backtestHours: Quota
-    """Backtest hours used in the current billing period."""
-    builds: Quota
-    """Builds created across all strategies in the last hour."""
+
+class StrategyUsage(TypedDict):
+    total: Quota
+    active: Quota
+    minFrequencyMinutes: int
+
+
+class LiveTradingUsage(TypedDict):
+    enabled: bool
+    budgetUsd: BudgetQuota
+
+
+class BacktestUsage(TypedDict):
+    hours: Quota
+    minAgeDays: int
+
+
+class BuildUsage(TypedDict):
+    hourly: Quota
+    inProgress: Quota
+    maxUploadBytes: int
+
+
+class Usage(TypedDict):
+    """Account plan limits and quota usage returned by `GET /v1/usage`."""
+
+    plan: Plan
+    strategies: StrategyUsage
+    liveTrading: LiveTradingUsage
+    backtests: BacktestUsage
+    builds: BuildUsage
