@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.2.0](https://github.com/Straufi/straufi-py/compare/v0.1.0...v0.2.0) (2026-12-31)
+
+
+### Features
+
+* **cli:** add backtest wait and backtest list --status ([50ac180](https://github.com/Straufi/straufi-py/commit/50ac180cf2488d88b17b942ae3c97224f8087219))
+* **cli:** add straufi usage and build quota checks ([b1f5b02](https://github.com/Straufi/straufi-py/commit/b1f5b02b05adbb1a1a32243a8e9eb51800d459ce))
+* **cli:** update usage command and quota checks ([4d520ca](https://github.com/Straufi/straufi-py/commit/4d520ca6faf031115526e348ad743d851cf7c00a))
+* **sdk:** add get_open_orders() and get_holdings() ([96394c8](https://github.com/Straufi/straufi-py/commit/96394c8aa9233bcb9b82f06e7f6827b71593acb4))
+* **sdk:** add new helper methods ([51f9db6](https://github.com/Straufi/straufi-py/commit/51f9db63404a022b1a8911d8b2b62ffaf1109875))
+
+
+### Bug Fixes
+
+* **cli:** don't crash on a strategy never deployed ([bf71de6](https://github.com/Straufi/straufi-py/commit/bf71de60098d70736d3449bcdfc1cea77390341c))
+
+
+### Documentation
+
+* improve prose, docstrings, comments, and CLI messages ([198fb5a](https://github.com/Straufi/straufi-py/commit/198fb5afc1e4e32af320702f767bb5ef62063ac3))
+* **sdk:** fix get_df docstring ([b85e4e4](https://github.com/Straufi/straufi-py/commit/b85e4e4f8c536d011c1dbec3fd388a79cfc64605))
+
 ## [0.1.0](https://github.com/Straufi/straufi-py/compare/v0.1.0...v0.1.0) (2026-12-13)
 
 
